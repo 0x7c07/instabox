@@ -5,12 +5,18 @@
 ## 功能
 
 - API Key 登录，验证 `GET /v1/me`
-- 机器列表与状态显示
-- 创建机器（`agent-browser` / `android` / `omarchy` / `ci` 模板）
+- 机器列表、状态、规格、模板与存储信息
+- 机器详情页：`GET /v1/machines/{id}` 实时刷新
+- 创建机器：从 `GET /v1/templates` 加载可用模板，并按 `allowedSpecs` 选择规格
 - 启动、暂停、恢复、停止、删除
+- 运行命令：`POST /v1/machines/{id}/exec`，显示 stdout、stderr、退出码、超时与截断状态
+- 公网端口：列出、发布公开/私密端口、显示一次性 `tokenUrl`、取消发布
+- 桌面：状态、安装、启动、接管/交还，生成 1 小时有效的观看链接
+- SSH：生成一次性登录命令与 host key 指纹
+- 快照：列表、保存、删除、从快照创建机器、原地恢复快照
 - 自动轮询 operation，直到 `succeeded` 或 `failed`
 - 删除请求自动携带 `X-Confirm-Delete`
-- 所有写操作携带 `Idempotency-Key`
+- 需要幂等的写操作携带 `Idempotency-Key`
 
 ## 构建（只在 GitHub Actions）
 
@@ -31,11 +37,14 @@ CI 会先跑模型解析与 operation 状态单元测试，再产出 `app-debug.
 ## 使用
 
 1. 在 [InstaBox Dashboard](https://dashboard.instabox.sh/dashboard/api-keys) 创建 API Key。
-2. Key 至少需要 `machines:read`、`machines:write`、`machines:delete` 权限。
+2. Key 需要 `machines:read`、`machines:write`、`machines:delete`；快照功能还需要
+   `images:read`、`images:write`、`images:delete`。
 3. 打开 App，粘贴 Key，点击“连接”。
-4. 使用右下角“新建机器”创建，或在机器卡片上执行生命周期操作。
+4. 使用右下角“新建机器”创建，点击机器卡片进入详情页执行命令、端口、桌面、SSH 与快照操作。
 
 免费计划可创建的模板为 `agent-browser`、`android`、`omarchy`、`ci`。新机器默认 4 vCPU / 8 GiB，创建后自动启动。
+
+> 私密端口的 `tokenUrl` 和 SSH token 只在创建响应中返回一次，界面会提示立即复制。
 
 ## 说明
 

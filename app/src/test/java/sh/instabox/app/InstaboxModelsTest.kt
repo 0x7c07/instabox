@@ -5,9 +5,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import sh.instabox.app.data.Desktop
 import sh.instabox.app.data.ErrorEnvelope
+import sh.instabox.app.data.ExecResult
 import sh.instabox.app.data.MachineList
 import sh.instabox.app.data.Operation
+import sh.instabox.app.data.PublicPortList
+import sh.instabox.app.data.SnapshotList
 
 class InstaboxModelsTest {
     private val json = Json {
@@ -67,5 +71,88 @@ class InstaboxModelsTest {
 
         assertEquals("invalid_key", error.code)
         assertFalse(error.retryable)
+    }
+
+    @Test
+    fun `decodes public ports and exec results`() {
+        val ports = json.decodeFromString(
+            PublicPortList.serializer(),
+            """
+                {
+                  "enabled": true,
+                  "ports": [
+                    {
+                      "id": "pp_1",
+                      "machineId": "m_1",
+                      "port": 3000,
+                      "name": "web",
+                      "url": "https://3000-m-1.example.test",
+                      "access": "private",
+                      "token": "ibp_secret",
+                      "tokenUrl": "https://3000-m-1.example.test/?_token=ibp_secret",
+                      "createdAt": "2026-11-16T00:00:00Z"
+                    }
+                  ]
+                }
+            """.trimIndent(),
+        )
+        val exec = json.decodeFromString(
+            ExecResult.serializer(),
+            """
+                {
+                  "stdout": "hello\n",
+                  "stderr": "",
+                  "exitCode": 0,
+                  "timedOut": false,
+                  "truncated": false,
+                  "oomKilled": false
+                }
+            """.trimIndent(),
+        )
+
+        assertEquals(3000, ports.ports.single().port)
+        assertEquals("ibp_secret", ports.ports.single().token)
+        assertEquals(0, exec.exitCode)
+        assertEquals("hello\n", exec.stdout)
+    }
+
+    @Test
+    fun `decodes snapshots and desktop state`() {
+        val snapshots = json.decodeFromString(
+            SnapshotList.serializer(),
+            """
+                {
+                  "snapshots": [
+                    {
+                      "id": "sn_1",
+                      "name": "before-upgrade",
+                      "status": "pending",
+                      "sourceMachineId": "m_1",
+                      "rootSizeBytes": 21474836480,
+                      "createdAt": "2026-11-16T00:00:00Z"
+                    }
+                  ]
+                }
+            """.trimIndent(),
+        )
+        val desktop = json.decodeFromString(
+            Desktop.serializer(),
+            """
+                {
+                  "kind": "x11",
+                  "installed": true,
+                  "installing": false,
+                  "running": false,
+                  "failed": false,
+                  "agentPausable": true,
+                  "hint": "send start"
+                }
+            """.trimIndent(),
+        )
+
+        assertEquals("pending", snapshots.snapshots.single().status)
+        assertTrue(desktop.installed)
+        assertFalse(desktop.running)
+        assertEquals("send start", desktop.hint)
     }
 }
