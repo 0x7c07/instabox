@@ -119,6 +119,10 @@ class InstaboxViewModel(application: Application) : AndroidViewModel(application
             try {
                 reload(key)
                 refreshDetail(key, silent = true)
+                _state.value.detail?.let { machine ->
+                    loadPorts(key, machine.id, silent = true)
+                    loadDesktop(key, machine.id, silent = true)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
