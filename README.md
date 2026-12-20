@@ -25,7 +25,7 @@
 
 1. 打开仓库的 **Actions** 页面。
 2. 选择 **Android CI**，可手动运行 `workflow_dispatch`，或直接 push 触发。
-3. 构建完成后，在该次运行的 **Artifacts** 中下载 `instabox-debug-apk`。
+3. 构建完成后，在该次运行的 **Artifacts** 中下载 `instabox-debug-apk` 或 `instabox-release-apk`。两个 APK 均使用仓库自带的演示密钥（`app/instabox-demo.jks`）签名，可直接安装且跨构建可覆盖升级；正式分发前请替换为自有 release keystore。
 
 工作流位于 [`.github/workflows/android.yml`](.github/workflows/android.yml)，使用 JDK 17、Gradle 8.9、AGP 8.7.3，执行：
 
@@ -34,7 +34,7 @@ gradle testDebugUnitTest assembleDebug assembleRelease
 ```
 
 CI 会先跑模型解析、operation 状态、API 配置与重试状态码分类单元测试，再产出 `app-debug.apk`；
-`assembleRelease` 会同时验证 R8 压缩（`isMinifyEnabled` / `isShrinkResources`）后的 Release 包可以正常构建。
+`assembleRelease` 会验证 R8 压缩（`isMinifyEnabled` / `isShrinkResources`）并产出已签名的 `app-release.apk`。
 
 ## 使用
 

@@ -17,8 +17,23 @@ android {
         versionName = "1.0"
     }
 
+    signingConfigs {
+        // Shared demo key committed to the repo so debug and release APKs from any build/CI run
+        // have a stable signature and can be installed over each other. Replace it before store distribution.
+        create("demo") {
+            storeFile = file("instabox-demo.jks")
+            storePassword = "instabox-demo"
+            keyAlias = "instabox"
+            keyPassword = "instabox-demo"
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("demo")
+        }
         release {
+            signingConfig = signingConfigs.getByName("demo")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
