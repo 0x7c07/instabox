@@ -1,14 +1,21 @@
 package sh.instabox.app.ui
 
 import android.app.Application
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import sh.instabox.app.data.ApiError
 import sh.instabox.app.data.ApiException
@@ -24,6 +31,7 @@ import sh.instabox.app.data.SSHToken
 import sh.instabox.app.data.Snapshot
 import sh.instabox.app.data.Template
 
+@Immutable
 data class CreateRequest(
     val name: String,
     val templateId: String? = null,
@@ -32,6 +40,7 @@ data class CreateRequest(
     val snapshotId: String? = null,
 )
 
+@Immutable
 data class ExecOutput(
     val command: String,
     val stdout: String = "",
@@ -43,6 +52,7 @@ data class ExecOutput(
     val error: String? = null,
 )
 
+@Immutable
 data class UiState(
     val apiKey: String? = null,
     val me: Me? = null,
@@ -72,9 +82,18 @@ class InstaboxViewModel(application: Application) : AndroidViewModel(application
     private val _state = MutableStateFlow(UiState(apiKey = store.apiKey))
     val state: StateFlow<UiState> = _state.asStateFlow()
 
+    private val sessionParent = viewModelScope.coroutineContext[Job]
+    private var sessionJob = SupervisorJob(sessionParent)
+    // Bumped whenever the detail screen is opened or closed so stale detail responses are dropped.
+    private var detailGeneration = 0
+
     init {
         store.apiKey?.let { connect(it, remember = false) }
     }
+
+    // All requests are children of the current session so logout can cancel in-flight work.
+    private fun launchSession(block: suspend CoroutineScope.() -> Unit): Job =
+        CoroutineScope(viewModelScope.coroutineContext + sessionJob).launch(block = block)
 
     fun connect(rawKey: String, remember: Boolean = true) {
         val key = rawKey.trim()
@@ -85,7 +104,7 @@ class InstaboxViewModel(application: Application) : AndroidViewModel(application
         if (_state.value.loading) return
 
         _state.update { it.copy(loading = true, error = null) }
-        viewModelScope.launch {
+        launchSession {
             try {
                 val me = api.me(key)
                 if (remember) store.apiKey = key
@@ -113,28 +132,35 @@ class InstaboxViewModel(application: Application) : AndroidViewModel(application
     fun refresh() {
         val key = _state.value.apiKey ?: return
         if (_state.value.refreshing) return
+        if (_state.value.operation != null || _state.value.detailBusy != null) return
 
         _state.update { it.copy(refreshing = true, error = null) }
-        viewModelScope.launch {
+        launchSession {
             try {
                 reload(key)
-                refreshDetail(key, silent = true)
-                _state.value.detail?.let { machine ->
-                    loadPorts(key, machine.id, silent = true)
-                    loadDesktop(key, machine.id, silent = true)
+                val detail = _state.value.detail
+                if (detail != null) {
+                    val generation = detailGeneration
+                    coroutineScope {
+                        launch { refreshDetail(key, detail.id, generation, silent = true) }
+                        launch { loadPorts(key, detail.id, generation, silent = true) }
+                    }
+                    loadDesktop(key, detail.id, generation, silent = true)
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 _state.update { it.copy(error = e.friendly()) }
             } finally {
-                _state.update { it.copy(refreshing = false) }
+                if (isActive) _state.update { it.copy(refreshing = false) }
             }
         }
     }
 
     fun openMachine(machine: Machine) {
         val key = _state.value.apiKey ?: return
+        detailGeneration += 1
+        val generation = detailGeneration
         _state.update {
             it.copy(
                 detail = machine,
@@ -149,14 +175,17 @@ class InstaboxViewModel(application: Application) : AndroidViewModel(application
                 error = null,
             )
         }
-        viewModelScope.launch {
-            refreshDetail(key, silent = false)
-            loadPorts(key, machine.id, silent = true)
-            loadDesktop(key, machine.id, silent = true)
+        launchSession {
+            coroutineScope {
+                launch { refreshDetail(key, machine.id, generation, silent = false) }
+                launch { loadPorts(key, machine.id, generation, silent = true) }
+            }
+            loadDesktop(key, machine.id, generation, silent = true)
         }
     }
 
     fun closeMachine() {
+        detailGeneration += 1
         _state.update {
             it.copy(
                 detail = null,
@@ -172,33 +201,19 @@ class InstaboxViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun create(request: CreateRequest) {
-        val key = _state.value.apiKey ?: return
-        if (_state.value.operation != null) return
-
-        _state.update { it.copy(operation = "创建机器…", error = null) }
-        viewModelScope.launch {
-            try {
-                finish(
-                    key,
-                    api.createMachine(
-                        key = key,
-                        name = request.name,
-                        templateId = request.templateId,
-                        vcpus = request.vcpus,
-                        memMiB = request.memMiB,
-                        snapshotId = request.snapshotId,
-                    ),
-                    "创建",
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _state.update { it.copy(error = e.friendly()) }
-            } finally {
-                _state.update { it.copy(operation = null) }
-            }
-        }
+    fun create(request: CreateRequest) = launchOperation("创建机器…") { key ->
+        finish(
+            key,
+            api.createMachine(
+                key = key,
+                name = request.name,
+                templateId = request.templateId,
+                vcpus = request.vcpus,
+                memMiB = request.memMiB,
+                snapshotId = request.snapshotId,
+            ),
+            "创建",
+        )
     }
 
     fun start(machine: Machine) = perform(machine, "start", "启动")
@@ -209,33 +224,22 @@ class InstaboxViewModel(application: Application) : AndroidViewModel(application
 
     fun stop(machine: Machine) = perform(machine, "stop", "停止")
 
-    fun delete(machine: Machine) {
-        val key = _state.value.apiKey ?: return
-        if (_state.value.operation != null) return
-
-        _state.update { it.copy(operation = "删除 ${machine.name}…", error = null) }
-        viewModelScope.launch {
-            try {
-                finish(key, api.deleteMachine(key, machine.id), "删除")
-                if (_state.value.detail?.id == machine.id) closeMachine()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _state.update { it.copy(error = e.friendly()) }
-            } finally {
-                _state.update { it.copy(operation = null) }
-            }
-        }
+    fun delete(machine: Machine) = launchOperation("删除 ${machine.name}…") { key ->
+        finish(key, api.deleteMachine(key, machine.id), "删除")
+        if (_state.value.detail?.id == machine.id) closeMachine()
     }
 
     fun runCommand(command: String, cwd: String) {
         val key = _state.value.apiKey ?: return
         val machine = _state.value.detail ?: return
         if (_state.value.detailBusy != null) return
+        if (_state.value.operation != null) return
+        if (_state.value.refreshing) return
         if (machine.state != "running") {
             _state.update { it.copy(error = "机器未运行，请先启动") }
             return
         }
+        val generation = detailGeneration
 
         _state.update {
             it.copy(
@@ -244,10 +248,10 @@ class InstaboxViewModel(application: Application) : AndroidViewModel(application
                 error = null,
             )
         }
-        viewModelScope.launch {
+        launchSession {
             try {
                 val result = api.exec(key, machine.id, command, cwd)
-                _state.update {
+                updateIfCurrentDetail(machine.id, generation) {
                     it.copy(
                         exec = ExecOutput(
                             command = command,
@@ -262,231 +266,143 @@ class InstaboxViewModel(application: Application) : AndroidViewModel(application
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.update {
-                    it.copy(exec = ExecOutput(command = command, error = e.friendly()))
+                if (isActive) {
+                    updateIfCurrentDetail(machine.id, generation) {
+                        it.copy(exec = ExecOutput(command = command, error = e.friendly()))
+                    }
                 }
             } finally {
-                _state.update { it.copy(detailBusy = null) }
+                if (isActive) {
+                    updateIfCurrentDetail(machine.id, generation) { it.copy(detailBusy = null) }
+                }
             }
         }
     }
 
     fun publishPort(port: Int, name: String, isPrivate: Boolean) {
-        val key = _state.value.apiKey ?: return
         val machine = _state.value.detail ?: return
-        if (_state.value.detailBusy != null) return
-
-        _state.update { it.copy(detailBusy = "发布端口 $port…", error = null) }
-        viewModelScope.launch {
-            try {
-                val result = api.publishPort(
-                    key = key,
-                    machineId = machine.id,
-                    port = port,
-                    name = name,
-                    access = if (isPrivate) "private" else "public",
+        launchDetailTask("发布端口 $port…") { key, detailId, generation ->
+            val result = api.publishPort(
+                key = key,
+                machineId = machine.id,
+                port = port,
+                name = name,
+                access = if (isPrivate) "private" else "public",
+            )
+            updateIfCurrentDetail(detailId, generation) {
+                it.copy(
+                    ports = it.ports.filterNot { p -> p.port == port } + result,
+                    lastPort = result,
+                    notice = if (result.tokenUrl != null) {
+                        "私密端口已发布，tokenUrl 只显示这一次，请立即复制。"
+                    } else {
+                        "端口 $port 已发布：${result.url}"
+                    },
                 )
-                _state.update {
-                    it.copy(
-                        ports = it.ports.filterNot { p -> p.port == port } + result,
-                        lastPort = result,
-                        notice = if (result.tokenUrl != null) {
-                            "私密端口已发布，tokenUrl 只显示这一次，请立即复制。"
-                        } else {
-                            "端口 $port 已发布：${result.url}"
-                        },
-                    )
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _state.update { it.copy(error = e.friendly()) }
-            } finally {
-                _state.update { it.copy(detailBusy = null) }
             }
         }
     }
 
     fun unpublishPort(port: Int) {
-        val key = _state.value.apiKey ?: return
         val machine = _state.value.detail ?: return
-        if (_state.value.detailBusy != null) return
-
-        _state.update { it.copy(detailBusy = "取消端口 $port…", error = null) }
-        viewModelScope.launch {
-            try {
-                api.unpublishPort(key, machine.id, port)
-                _state.update {
-                    it.copy(
-                        ports = it.ports.filterNot { p -> p.port == port },
-                        lastPort = it.lastPort?.takeIf { p -> p.port != port },
-                        notice = "端口 $port 已取消发布",
-                    )
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _state.update { it.copy(error = e.friendly()) }
-            } finally {
-                _state.update { it.copy(detailBusy = null) }
+        launchDetailTask("取消端口 $port…") { key, detailId, generation ->
+            api.unpublishPort(key, machine.id, port)
+            updateIfCurrentDetail(detailId, generation) {
+                it.copy(
+                    ports = it.ports.filterNot { p -> p.port == port },
+                    lastPort = it.lastPort?.takeIf { p -> p.port != port },
+                    notice = "端口 $port 已取消发布",
+                )
             }
         }
     }
 
     fun desktopAction(action: String) {
-        val key = _state.value.apiKey ?: return
+        if (_state.value.apiKey == null) return
         val machine = _state.value.detail ?: return
         if (_state.value.detailBusy != null) return
+        if (_state.value.refreshing) return
         if (machine.state != "running") {
             _state.update { it.copy(error = "机器未运行，请先启动") }
             return
         }
-
-        _state.update {
-            it.copy(detailBusy = "桌面：$action…", error = null)
-        }
-        viewModelScope.launch {
-            try {
-                val desktop = api.desktop(key, machine.id, action)
-                _state.update {
-                    it.copy(
-                        desktop = desktop,
-                        notice = desktop.hint,
-                    )
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _state.update { it.copy(error = e.friendly()) }
-            } finally {
-                _state.update { it.copy(detailBusy = null) }
+        launchDetailTask("桌面：$action…") { key, detailId, generation ->
+            val desktop = api.desktop(key, machine.id, action)
+            updateIfCurrentDetail(detailId, generation) {
+                it.copy(
+                    desktop = desktop,
+                    notice = desktop.hint,
+                )
             }
         }
     }
 
     fun fetchDesktopLink() {
-        val key = _state.value.apiKey ?: return
         val machine = _state.value.detail ?: return
-        if (_state.value.detailBusy != null) return
-
-        _state.update { it.copy(detailBusy = "生成桌面链接…", error = null) }
-        viewModelScope.launch {
-            try {
-                val link = api.desktopStream(key, machine.id)
-                _state.update {
-                    it.copy(
-                        desktopLink = link,
-                        notice = "桌面观看链接已生成，1 小时内有效。",
-                    )
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _state.update { it.copy(error = e.friendly()) }
-            } finally {
-                _state.update { it.copy(detailBusy = null) }
+        launchDetailTask("生成桌面链接…") { key, detailId, generation ->
+            val link = api.desktopStream(key, machine.id)
+            updateIfCurrentDetail(detailId, generation) {
+                it.copy(
+                    desktopLink = link,
+                    notice = "桌面观看链接已生成，1 小时内有效。",
+                )
             }
         }
     }
 
     fun issueSshToken() {
-        val key = _state.value.apiKey ?: return
         val machine = _state.value.detail ?: return
-        if (_state.value.detailBusy != null) return
-
-        _state.update { it.copy(detailBusy = "生成 SSH token…", error = null) }
-        viewModelScope.launch {
-            try {
-                val token = api.sshToken(key, machine.id)
-                _state.update {
-                    it.copy(
-                        sshToken = token,
-                        notice = "SSH token 只显示这一次，请立即复制登录命令。",
-                    )
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _state.update { it.copy(error = e.friendly()) }
-            } finally {
-                _state.update { it.copy(detailBusy = null) }
+        launchDetailTask("生成 SSH token…") { key, detailId, generation ->
+            val token = api.sshToken(key, machine.id)
+            updateIfCurrentDetail(detailId, generation) {
+                it.copy(
+                    sshToken = token,
+                    notice = "SSH token 只显示这一次，请立即复制登录命令。",
+                )
             }
         }
     }
 
     fun createSnapshot(name: String, rootOnly: Boolean) {
-        val key = _state.value.apiKey ?: return
         val machine = _state.value.detail ?: return
-        if (_state.value.detailBusy != null) return
-
-        _state.update { it.copy(detailBusy = "保存快照…", error = null) }
-        viewModelScope.launch {
-            try {
-                val snapshot = api.createSnapshot(key, machine.id, name, rootOnly = rootOnly)
-                _state.update {
-                    it.copy(
-                        snapshots = it.snapshots.filterNot { s -> s.id == snapshot.id } + snapshot,
-                        notice = if (snapshot.status == "ready") {
-                            "快照 ${snapshot.name} 已保存"
-                        } else {
-                            "快照 ${snapshot.name} 正在保存，稍后刷新"
-                        },
-                    )
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _state.update { it.copy(error = e.friendly()) }
-            } finally {
-                _state.update { it.copy(detailBusy = null) }
+        launchDetailTask("保存快照…") { key, _, _ ->
+            val snapshot = api.createSnapshot(key, machine.id, name, rootOnly = rootOnly)
+            _state.update {
+                it.copy(
+                    snapshots = it.snapshots.filterNot { s -> s.id == snapshot.id } + snapshot,
+                    notice = if (snapshot.status == "ready") {
+                        "快照 ${snapshot.name} 已保存"
+                    } else {
+                        "快照 ${snapshot.name} 正在保存，稍后刷新"
+                    },
+                )
             }
         }
     }
 
     fun deleteSnapshot(snapshot: Snapshot) {
-        val key = _state.value.apiKey ?: return
-        if (_state.value.detailBusy != null) return
-
-        _state.update { it.copy(detailBusy = "删除快照 ${snapshot.name}…", error = null) }
-        viewModelScope.launch {
-            try {
-                api.deleteSnapshot(key, snapshot.id)
-                _state.update {
-                    it.copy(
-                        snapshots = it.snapshots.filterNot { s -> s.id == snapshot.id },
-                        notice = "快照 ${snapshot.name} 已删除",
-                    )
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _state.update { it.copy(error = e.friendly()) }
-            } finally {
-                _state.update { it.copy(detailBusy = null) }
+        launchDetailTask("删除快照 ${snapshot.name}…") { key, _, _ ->
+            api.deleteSnapshot(key, snapshot.id)
+            _state.update {
+                it.copy(
+                    snapshots = it.snapshots.filterNot { s -> s.id == snapshot.id },
+                    notice = "快照 ${snapshot.name} 已删除",
+                )
             }
         }
     }
 
     fun restore(snapshot: Snapshot) {
-        val key = _state.value.apiKey ?: return
         val machine = _state.value.detail ?: return
-        if (_state.value.operation != null) return
-
-        _state.update { it.copy(operation = "恢复 ${snapshot.name}…", error = null) }
-        viewModelScope.launch {
-            try {
-                finish(key, api.restore(key, machine.id, snapshot.id), "恢复")
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _state.update { it.copy(error = e.friendly()) }
-            } finally {
-                _state.update { it.copy(operation = null) }
-            }
+        launchOperation("恢复 ${snapshot.name}…") { key ->
+            finish(key, api.restore(key, machine.id, snapshot.id), "恢复")
         }
     }
 
     fun logout() {
+        sessionJob.cancel()
+        sessionJob = SupervisorJob(sessionParent)
+        detailGeneration += 1
         store.apiKey = null
         _state.value = UiState()
     }
@@ -499,21 +415,69 @@ class InstaboxViewModel(application: Application) : AndroidViewModel(application
         _state.update { it.copy(notice = null) }
     }
 
-    private fun perform(machine: Machine, action: String, label: String) {
-        val key = _state.value.apiKey ?: return
-        if (_state.value.operation != null) return
+    private fun perform(machine: Machine, action: String, label: String) =
+        launchOperation("$label ${machine.name}…") { key ->
+            finish(key, api.machineAction(key, machine.id, action), label)
+        }
 
-        _state.update { it.copy(operation = "$label ${machine.name}…", error = null) }
-        viewModelScope.launch {
+    private fun launchOperation(label: String, block: suspend (String) -> Unit) {
+        val key = _state.value.apiKey ?: return
+        if (_state.value.operation != null || _state.value.detailBusy != null) return
+        if (_state.value.refreshing) return
+
+        _state.update { it.copy(operation = label, error = null) }
+        launchSession {
             try {
-                finish(key, api.machineAction(key, machine.id, action), label)
+                block(key)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.update { it.copy(error = e.friendly()) }
+                if (isActive) _state.update { it.copy(error = e.friendly()) }
             } finally {
-                _state.update { it.copy(operation = null) }
+                if (isActive) _state.update { it.copy(operation = null) }
             }
+        }
+    }
+
+    private fun launchDetailTask(
+        label: String,
+        block: suspend (key: String, detailId: String?, generation: Int) -> Unit,
+    ) {
+        val key = _state.value.apiKey ?: return
+        if (_state.value.detailBusy != null) return
+        if (_state.value.operation != null) return
+        if (_state.value.refreshing) return
+        val detailId = _state.value.detail?.id
+        val generation = detailGeneration
+
+        _state.update { it.copy(detailBusy = label, error = null) }
+        launchSession {
+            try {
+                block(key, detailId, generation)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (isActive) {
+                    updateIfCurrentDetail(detailId, generation) { it.copy(error = e.friendly()) }
+                }
+            } finally {
+                if (isActive) {
+                    updateIfCurrentDetail(detailId, generation) { it.copy(detailBusy = null) }
+                }
+            }
+        }
+    }
+
+    private fun isScopeCurrent(state: UiState, detailId: String?, generation: Int): Boolean =
+        generation == detailGeneration && state.detail?.id == detailId
+
+    private fun updateIfCurrentDetail(
+        detailId: String?,
+        generation: Int,
+        transform: (UiState) -> UiState,
+    ) {
+        _state.update {
+            if (isScopeCurrent(it, detailId, generation)) transform(it) else it
         }
     }
 
@@ -528,27 +492,42 @@ class InstaboxViewModel(application: Application) : AndroidViewModel(application
             )
         }
         reload(key)
-        refreshDetail(key, silent = true)
+        val detail = _state.value.detail
+        if (detail != null) {
+            refreshDetail(key, detail.id, detailGeneration, silent = true)
+        }
     }
 
     private suspend fun follow(key: String, initial: Operation, label: String): Operation {
         var current = initial
+        var failures = 0
         repeat(240) {
             if (current.isDone) return current
             val phase = current.phase?.takeIf { it.isNotBlank() } ?: current.state
             _state.update { it.copy(operation = "$label · $phase") }
             delay(1_500)
-            current = api.operation(key, current.id)
+            try {
+                current = api.operation(key, current.id)
+                failures = 0
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failures += 1
+                val retryable = e !is ApiException || e.apiError.retryable
+                if (!retryable || failures >= MAX_POLL_FAILURES) throw e
+            }
         }
         throw IllegalStateException("操作超时，请稍后刷新")
     }
 
-    private suspend fun reload(key: String) {
-        val machines = api.machines(key)
-        val templates = runCatching { api.templates(key) }
-            .getOrElse { _state.value.templates }
-        val snapshots = runCatching { api.snapshots(key) }
-            .getOrElse { _state.value.snapshots }
+    private suspend fun reload(key: String) = coroutineScope {
+        val machinesDeferred = async { api.machines(key) }
+        val templatesDeferred = async { fetchOrNull { api.templates(key) } }
+        val snapshotsDeferred = async { fetchOrNull { api.snapshots(key) } }
+
+        val machines = machinesDeferred.await()
+        val templates = templatesDeferred.await() ?: _state.value.templates
+        val snapshots = snapshotsDeferred.await() ?: _state.value.snapshots
         _state.update {
             it.copy(
                 machines = machines,
@@ -558,27 +537,53 @@ class InstaboxViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    private suspend fun refreshDetail(key: String, silent: Boolean) {
-        val current = _state.value.detail ?: return
+    private suspend fun <T> fetchOrNull(block: suspend () -> T): T? = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+
+    private suspend fun refreshDetail(
+        key: String,
+        machineId: String,
+        generation: Int,
+        silent: Boolean,
+    ) {
         try {
-            val machine = api.machine(key, current.id)
-            _state.update { it.copy(detail = machine, detailLoading = false) }
+            val machine = api.machine(key, machineId)
+            _state.update {
+                if (!isScopeCurrent(it, machineId, generation)) {
+                    it
+                } else {
+                    it.copy(detail = machine, detailLoading = false)
+                }
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (silent) {
-                _state.update { it.copy(detailLoading = false) }
-            } else {
-                _state.update { it.copy(detailLoading = false, error = e.friendly()) }
+            _state.update {
+                when {
+                    !isScopeCurrent(it, machineId, generation) -> it
+                    silent -> it.copy(detailLoading = false)
+                    else -> it.copy(detailLoading = false, error = e.friendly())
+                }
             }
         }
     }
 
-    private suspend fun loadPorts(key: String, machineId: String, silent: Boolean) {
+    private suspend fun loadPorts(
+        key: String,
+        machineId: String,
+        generation: Int,
+        silent: Boolean,
+    ) {
+        if (!isScopeCurrent(_state.value, machineId, generation)) return
         try {
             val result = api.ports(key, machineId)
             _state.update {
-                if (it.detail?.id != machineId) {
+                if (!isScopeCurrent(it, machineId, generation)) {
                     it
                 } else {
                     it.copy(
@@ -590,21 +595,36 @@ class InstaboxViewModel(application: Application) : AndroidViewModel(application
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (!silent) _state.update { it.copy(error = e.friendly()) }
+            if (!silent) {
+                updateIfCurrentDetail(machineId, generation) { it.copy(error = e.friendly()) }
+            }
         }
     }
 
-    private suspend fun loadDesktop(key: String, machineId: String, silent: Boolean) {
-        if (_state.value.detail?.state != "running") return
+    private suspend fun loadDesktop(
+        key: String,
+        machineId: String,
+        generation: Int,
+        silent: Boolean,
+    ) {
+        val current = _state.value
+        if (!isScopeCurrent(current, machineId, generation)) return
+        if (current.detail?.state != "running") return
         try {
             val desktop = api.desktop(key, machineId, "status")
             _state.update {
-                if (it.detail?.id != machineId) it else it.copy(desktop = desktop)
+                if (!isScopeCurrent(it, machineId, generation)) {
+                    it
+                } else {
+                    it.copy(desktop = desktop)
+                }
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (!silent) _state.update { it.copy(error = e.friendly()) }
+            if (!silent) {
+                updateIfCurrentDetail(machineId, generation) { it.copy(error = e.friendly()) }
+            }
         }
     }
 
@@ -614,6 +634,8 @@ class InstaboxViewModel(application: Application) : AndroidViewModel(application
     }
 
     private companion object {
+        const val MAX_POLL_FAILURES = 3
+
         val CREDENTIAL_ERRORS = setOf(
             "missing_key",
             "malformed_key",

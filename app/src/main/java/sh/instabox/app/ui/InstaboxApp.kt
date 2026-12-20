@@ -45,10 +45,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,6 +64,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.delay
 import sh.instabox.app.data.Desktop
 import sh.instabox.app.data.Machine
 import sh.instabox.app.data.MachineSpec
@@ -71,11 +74,34 @@ import sh.instabox.app.data.Snapshot
 @Composable
 fun InstaboxApp(viewModel: InstaboxViewModel = viewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    var showAgentsAnywhere by rememberSaveable { mutableStateOf(false) }
+    val stateHolder = rememberSaveableStateHolder()
 
+    if (showAgentsAnywhere) {
+        AgentsAnywhereScreen(onBack = { showAgentsAnywhere = false })
+        return
+    }
+
+    stateHolder.SaveableStateProvider("main") {
+        InstaboxContent(
+            state = state,
+            viewModel = viewModel,
+            onOpenAgentsAnywhere = { showAgentsAnywhere = true },
+        )
+    }
+}
+
+@Composable
+private fun InstaboxContent(
+    state: UiState,
+    viewModel: InstaboxViewModel,
+    onOpenAgentsAnywhere: () -> Unit,
+) {
     if (state.apiKey == null) {
         LoginScreen(
             state = state,
             onConnect = { key -> viewModel.connect(key) },
+            onOpenAgentsAnywhere = onOpenAgentsAnywhere,
         )
         return
     }
@@ -117,6 +143,7 @@ fun InstaboxApp(viewModel: InstaboxViewModel = viewModel()) {
             state = state,
             onRefresh = { viewModel.refresh() },
             onLogout = { viewModel.logout() },
+            onOpenAgentsAnywhere = onOpenAgentsAnywhere,
             onOpenMachine = { viewModel.openMachine(it) },
             onAction = { machine, action ->
                 when (action) {
@@ -139,8 +166,9 @@ fun InstaboxApp(viewModel: InstaboxViewModel = viewModel()) {
 private fun LoginScreen(
     state: UiState,
     onConnect: (String) -> Unit,
+    onOpenAgentsAnywhere: () -> Unit,
 ) {
-    var apiKey by remember { mutableStateOf("") }
+    var apiKey by rememberSaveable { mutableStateOf("") }
     val uriHandler = LocalUriHandler.current
 
     Surface(
@@ -218,6 +246,15 @@ private fun LoginScreen(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            Spacer(Modifier.height(8.dp))
+            TextButton(onClick = onOpenAgentsAnywhere) {
+                Text("Agents Anywhere")
+            }
+            Text(
+                text = "远程管理 AI Agent 会话的工作台（内嵌网页）",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -228,6 +265,7 @@ private fun HomeScreen(
     state: UiState,
     onRefresh: () -> Unit,
     onLogout: () -> Unit,
+    onOpenAgentsAnywhere: () -> Unit,
     onOpenMachine: (Machine) -> Unit,
     onAction: (Machine, String) -> Unit,
     onCreate: (CreateRequest) -> Unit,
@@ -241,7 +279,8 @@ private fun HomeScreen(
     var createFromSnapshot by remember { mutableStateOf<Snapshot?>(null) }
     var pendingMachineDelete by remember { mutableStateOf<Machine?>(null) }
     var pendingSnapshotDelete by remember { mutableStateOf<Snapshot?>(null) }
-    val busy = state.operation != null || state.detailBusy != null
+    val mutationBusy = state.operation != null || state.detailBusy != null
+    val busy = state.refreshing || mutationBusy
 
     Scaffold(
         topBar = {
@@ -262,11 +301,11 @@ private fun HomeScreen(
                 actions = {
                     TextButton(
                         onClick = onRefresh,
-                        enabled = !state.refreshing,
+                        enabled = !busy,
                     ) {
                         Text(if (state.refreshing) "刷新中…" else "刷新")
                     }
-                    TextButton(onClick = onLogout, enabled = !busy) {
+                    TextButton(onClick = onLogout, enabled = !mutationBusy) {
                         Text("退出")
                     }
                 },
@@ -298,6 +337,17 @@ private fun HomeScreen(
                     selected = tab == 1,
                     onClick = { tab = 1 },
                     text = { Text("快照 (${state.snapshots.size})") },
+                )
+                Tab(
+                    selected = false,
+                    onClick = onOpenAgentsAnywhere,
+                    text = {
+                        Text(
+                            text = "Agents Anywhere",
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                        )
+                    },
                 )
             }
 
@@ -456,7 +506,7 @@ private fun MachineDetailScreen(
     var showSaveSnapshot by remember { mutableStateOf(false) }
     var showRestore by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf(false) }
-    val busy = state.operation != null || state.detailBusy != null
+    val busy = state.refreshing || state.operation != null || state.detailBusy != null
 
     Scaffold(
         topBar = {
@@ -478,7 +528,7 @@ private fun MachineDetailScreen(
                 actions = {
                     TextButton(
                         onClick = onRefresh,
-                        enabled = !state.refreshing,
+                        enabled = !busy,
                     ) {
                         Text(if (state.refreshing) "刷新中…" else "刷新")
                     }
@@ -506,8 +556,8 @@ private fun MachineDetailScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                item { OverviewCard(machine) }
-                item {
+                item(key = "overview") { OverviewCard(machine) }
+                item(key = "lifecycle") {
                     LifecycleCard(
                         machine = machine,
                         busy = busy,
@@ -515,7 +565,7 @@ private fun MachineDetailScreen(
                         onDelete = { pendingDelete = true },
                     )
                 }
-                item {
+                item(key = "command") {
                     CommandCard(
                         machine = machine,
                         exec = state.exec,
@@ -523,7 +573,7 @@ private fun MachineDetailScreen(
                         onRun = onRun,
                     )
                 }
-                item {
+                item(key = "desktop") {
                     DesktopCard(
                         machine = machine,
                         desktop = state.desktop,
@@ -534,7 +584,7 @@ private fun MachineDetailScreen(
                         onLink = onDesktopLink,
                     )
                 }
-                item {
+                item(key = "ports") {
                     PortsCard(
                         ports = state.ports,
                         enabled = state.portsEnabled,
@@ -544,7 +594,7 @@ private fun MachineDetailScreen(
                         onUnpublish = onUnpublishPort,
                     )
                 }
-                item {
+                item(key = "ssh") {
                     SshCard(
                         machine = machine,
                         token = state.sshToken,
@@ -552,7 +602,7 @@ private fun MachineDetailScreen(
                         onIssue = onSshToken,
                     )
                 }
-                item {
+                item(key = "snapshots") {
                     SnapshotActionsCard(
                         machine = machine,
                         snapshots = state.snapshots,
@@ -1201,13 +1251,20 @@ private fun DesktopCard(
             }
             OutlinedButton(
                 onClick = { onAction("install") },
-                enabled = running && !busy && desktop?.installed != true,
+                enabled = running &&
+                    !busy &&
+                    desktop?.installed != true &&
+                    desktop?.installing != true,
             ) {
                 Text("安装")
             }
             Button(
                 onClick = { onAction("start") },
-                enabled = running && !busy && desktop?.installed == true,
+                enabled = running &&
+                    !busy &&
+                    desktop?.installed == true &&
+                    desktop?.running != true &&
+                    desktop?.installing != true,
             ) {
                 Text("启动")
             }
@@ -1551,6 +1608,13 @@ private fun LabeledValue(label: String, value: String) {
 private fun CopyButton(text: String, label: String = "复制") {
     val clipboard = LocalClipboardManager.current
     var copied by remember(text) { mutableStateOf(false) }
+
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(2_000)
+            copied = false
+        }
+    }
 
     TextButton(
         onClick = {

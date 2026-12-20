@@ -17,6 +17,7 @@
 - 自动轮询 operation，直到 `succeeded` 或 `failed`
 - 删除请求自动携带 `X-Confirm-Delete`
 - 需要幂等的写操作携带 `Idempotency-Key`
+- Agents Anywhere：登录页与首页标签可直接打开内嵌 WebView 的官方 v3 Web 客户端（`https://v3.agents-anywhere.com`），在应用内登录并管理跨设备 Agent 会话、审批与终端；顶部显示当前真实域名，支持文件选择、下载与弹窗跳转
 
 ## 构建（只在 GitHub Actions）
 
@@ -29,10 +30,11 @@
 工作流位于 [`.github/workflows/android.yml`](.github/workflows/android.yml)，使用 JDK 17、Gradle 8.9、AGP 8.7.3，执行：
 
 ```bash
-gradle testDebugUnitTest assembleDebug
+gradle testDebugUnitTest assembleDebug assembleRelease
 ```
 
-CI 会先跑模型解析与 operation 状态单元测试，再产出 `app-debug.apk`。
+CI 会先跑模型解析、operation 状态、API 配置与重试状态码分类单元测试，再产出 `app-debug.apk`；
+`assembleRelease` 会同时验证 R8 压缩（`isMinifyEnabled` / `isShrinkResources`）后的 Release 包可以正常构建。
 
 ## 使用
 
@@ -49,5 +51,7 @@ CI 会先跑模型解析与 operation 状态单元测试，再产出 `app-debug.
 ## 说明
 
 - API Base URL：`https://api.instabox.sh`，仅允许 HTTPS。
-- API Key 保存在应用私有的 `SharedPreferences` 中；生产环境建议改为 Android Keystore / EncryptedSharedPreferences。
+- API Key 使用 Android Keystore 中的 AES-GCM 密钥加密后保存在应用私有的 `SharedPreferences` 中。
+- Agents Anywhere 页面通过 WebView 加载官方网页客户端，登录态由 WebView Cookie / localStorage 保存；返回键先在网页历史中后退，再退出页面。
 - 项目没有 Gradle Wrapper，CI 通过 `gradle/actions/setup-gradle` 安装指定版本；这样可以保持“本地不构建”的约束。
+- Gradle 启用并行构建、构建缓存与配置缓存（见 `gradle.properties`）。

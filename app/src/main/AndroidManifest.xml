@@ -12,6 +12,7 @@
         android:usesCleartextTraffic="false">
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|fontScale|density"
             android:exported="true"
             android:theme="@style/Theme.InstaBox">
             <intent-filter>

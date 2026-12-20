@@ -1,16 +1,25 @@
 package sh.instabox.app.data
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import java.io.IOException
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 class InstaboxApi(
     private val baseUrl: String = "https://api.instabox.sh",
@@ -19,30 +28,29 @@ class InstaboxApi(
         .readTimeout(60, TimeUnit.SECONDS)
         .build(),
 ) {
+    init {
+        require(baseUrl.startsWith("https://")) { "API base URL must use HTTPS" }
+    }
+
     private val json = Json {
         ignoreUnknownKeys = true
     }
 
+    // OkHttpClient.newBuilder() shares the connection pool and dispatcher, so caching the
+    // exec clients only avoids re-allocating a builder on every command.
+    private val execClients = ConcurrentHashMap<Long, OkHttpClient>()
+
     suspend fun me(key: String): Me =
-        json.decodeFromString(Me.serializer(), get("/v1/me", key))
+        get("/v1/me", key, Me.serializer())
 
     suspend fun machines(key: String): List<Machine> =
-        json.decodeFromString(
-            MachineList.serializer(),
-            get("/v1/machines?limit=100", key),
-        ).machines
+        get("/v1/machines?limit=100", key, MachineList.serializer()).machines
 
     suspend fun machine(key: String, machineId: String): Machine =
-        json.decodeFromString(
-            Machine.serializer(),
-            get("/v1/machines/$machineId", key),
-        )
+        get("/v1/machines/$machineId", key, Machine.serializer())
 
     suspend fun templates(key: String): List<Template> =
-        json.decodeFromString(
-            TemplateList.serializer(),
-            get("/v1/templates", key),
-        ).templates
+        get("/v1/templates", key, TemplateList.serializer()).templates
 
     suspend fun createMachine(
         key: String,
@@ -62,15 +70,13 @@ class InstaboxApi(
             }
             put("desiredState", "running")
         }.toString()
-        return json.decodeFromString(
-            Operation.serializer(),
-            send(
-                method = "POST",
-                path = "/v1/machines",
-                key = key,
-                body = body,
-                idempotencyKey = newIdempotencyKey(),
-            ),
+        return send(
+            method = "POST",
+            path = "/v1/machines",
+            key = key,
+            deserializer = Operation.serializer(),
+            body = body,
+            idempotencyKey = newIdempotencyKey(),
         )
     }
 
@@ -80,33 +86,23 @@ class InstaboxApi(
         cmd: String,
         cwd: String? = null,
         timeoutSeconds: Int = 120,
-    ): ExecResult = withContext(Dispatchers.IO) {
+    ): ExecResult {
         val body = buildJsonObject {
             put("cmd", cmd)
             cwd?.takeIf { it.isNotBlank() }?.let { put("cwd", it) }
             put("timeoutSeconds", timeoutSeconds)
         }.toString()
-        val request = Request.Builder()
-            .url(url("/v1/machines/$machineId/exec"))
-            .header("Authorization", "Bearer $key")
-            .header("Accept", "application/json")
-            .header("User-Agent", USER_AGENT)
-            .post(body.toRequestBody(JSON))
-            .build()
-        val execClient = client.newBuilder()
-            .readTimeout(timeoutSeconds + 30L, TimeUnit.SECONDS)
-            .build()
-        json.decodeFromString(
-            ExecResult.serializer(),
-            execute(request, execClient),
+        val request = buildRequest(
+            method = "POST",
+            path = "/v1/machines/$machineId/exec",
+            key = key,
+            body = body,
         )
+        return decode(ExecResult.serializer(), request, execClient(timeoutSeconds))
     }
 
     suspend fun ports(key: String, machineId: String): PublicPortList =
-        json.decodeFromString(
-            PublicPortList.serializer(),
-            get("/v1/machines/$machineId/ports", key),
-        )
+        get("/v1/machines/$machineId/ports", key, PublicPortList.serializer())
 
     suspend fun publishPort(
         key: String,
@@ -120,21 +116,27 @@ class InstaboxApi(
             name?.takeIf { it.isNotBlank() }?.let { put("name", it) }
             put("access", access)
         }.toString()
-        return json.decodeFromString(
+        return send(
+            "POST",
+            "/v1/machines/$machineId/ports",
+            key,
             PublicPort.serializer(),
-            send("POST", "/v1/machines/$machineId/ports", key, body),
+            body = body,
         )
     }
 
     suspend fun unpublishPort(key: String, machineId: String, port: Int) {
-        send("DELETE", "/v1/machines/$machineId/ports/$port", key)
+        sendUnit("DELETE", "/v1/machines/$machineId/ports/$port", key)
     }
 
     suspend fun desktop(key: String, machineId: String, action: String = "status"): Desktop {
         val body = buildJsonObject { put("action", action) }.toString()
-        return json.decodeFromString(
+        return send(
+            "POST",
+            "/v1/machines/$machineId/desktop",
+            key,
             Desktop.serializer(),
-            send("POST", "/v1/machines/$machineId/desktop", key, body),
+            body = body,
         )
     }
 
@@ -148,9 +150,12 @@ class InstaboxApi(
             put("viewOnly", viewOnly)
             put("ttlSeconds", ttlSeconds)
         }.toString()
-        return json.decodeFromString(
+        return send(
+            "POST",
+            "/v1/machines/$machineId/desktop/stream",
+            key,
             DesktopStream.serializer(),
-            send("POST", "/v1/machines/$machineId/desktop/stream", key, body),
+            body = body,
         )
     }
 
@@ -159,17 +164,17 @@ class InstaboxApi(
             name?.takeIf { it.isNotBlank() }?.let { put("name", it) }
             put("ttlSeconds", 604800)
         }.toString()
-        return json.decodeFromString(
+        return send(
+            "POST",
+            "/v1/machines/$machineId/ssh-tokens",
+            key,
             SSHToken.serializer(),
-            send("POST", "/v1/machines/$machineId/ssh-tokens", key, body),
+            body = body,
         )
     }
 
     suspend fun snapshots(key: String): List<Snapshot> =
-        json.decodeFromString(
-            SnapshotList.serializer(),
-            get("/v1/snapshots", key),
-        ).snapshots
+        get("/v1/snapshots", key, SnapshotList.serializer()).snapshots
 
     suspend fun createSnapshot(
         key: String,
@@ -183,20 +188,18 @@ class InstaboxApi(
             description?.takeIf { it.isNotBlank() }?.let { put("description", it) }
             put("rootOnly", rootOnly)
         }.toString()
-        return json.decodeFromString(
-            Snapshot.serializer(),
-            send(
-                method = "POST",
-                path = "/v1/machines/$machineId/snapshots",
-                key = key,
-                body = body,
-                idempotencyKey = newIdempotencyKey(),
-            ),
+        return send(
+            method = "POST",
+            path = "/v1/machines/$machineId/snapshots",
+            key = key,
+            deserializer = Snapshot.serializer(),
+            body = body,
+            idempotencyKey = newIdempotencyKey(),
         )
     }
 
     suspend fun deleteSnapshot(key: String, snapshotId: String) {
-        send(
+        sendUnit(
             method = "DELETE",
             path = "/v1/snapshots/$snapshotId",
             key = key,
@@ -207,67 +210,94 @@ class InstaboxApi(
 
     suspend fun restore(key: String, machineId: String, snapshotId: String): Operation {
         val body = buildJsonObject { put("snapshotId", snapshotId) }.toString()
-        return json.decodeFromString(
-            Operation.serializer(),
-            send(
-                method = "POST",
-                path = "/v1/machines/$machineId/restore",
-                key = key,
-                body = body,
-                idempotencyKey = newIdempotencyKey(),
-            ),
+        return send(
+            method = "POST",
+            path = "/v1/machines/$machineId/restore",
+            key = key,
+            deserializer = Operation.serializer(),
+            body = body,
+            idempotencyKey = newIdempotencyKey(),
         )
     }
 
     suspend fun machineAction(key: String, machineId: String, action: String): Operation =
-        json.decodeFromString(
-            Operation.serializer(),
-            send(
-                method = "POST",
-                path = "/v1/machines/$machineId/$action",
-                key = key,
-                idempotencyKey = newIdempotencyKey(),
-            ),
+        send(
+            method = "POST",
+            path = "/v1/machines/$machineId/$action",
+            key = key,
+            deserializer = Operation.serializer(),
+            idempotencyKey = newIdempotencyKey(),
         )
 
     suspend fun deleteMachine(key: String, machineId: String): Operation =
-        json.decodeFromString(
-            Operation.serializer(),
-            send(
-                method = "DELETE",
-                path = "/v1/machines/$machineId",
-                key = key,
-                idempotencyKey = newIdempotencyKey(),
-                confirmDelete = machineId,
-            ),
+        send(
+            method = "DELETE",
+            path = "/v1/machines/$machineId",
+            key = key,
+            deserializer = Operation.serializer(),
+            idempotencyKey = newIdempotencyKey(),
+            confirmDelete = machineId,
         )
 
     suspend fun operation(key: String, operationId: String): Operation =
-        json.decodeFromString(
-            Operation.serializer(),
-            get("/v1/operations/$operationId", key),
-        )
+        get("/v1/operations/$operationId", key, Operation.serializer())
 
-    private suspend fun get(path: String, key: String): String = withContext(Dispatchers.IO) {
-        execute(
-            Request.Builder()
-                .url(url(path))
-                .header("Authorization", "Bearer $key")
-                .header("Accept", "application/json")
-                .header("User-Agent", USER_AGENT)
-                .get()
-                .build(),
-        )
-    }
+    private suspend fun <T> get(
+        path: String,
+        key: String,
+        deserializer: DeserializationStrategy<T>,
+    ): T = decode(
+        deserializer,
+        buildRequest(method = "GET", path = path, key = key),
+    )
 
-    private suspend fun send(
+    private suspend fun <T> send(
+        method: String,
+        path: String,
+        key: String,
+        deserializer: DeserializationStrategy<T>,
+        body: String? = null,
+        idempotencyKey: String? = null,
+        confirmDelete: String? = null,
+    ): T = decode(
+        deserializer,
+        buildRequest(
+            method = method,
+            path = path,
+            key = key,
+            body = body,
+            idempotencyKey = idempotencyKey,
+            confirmDelete = confirmDelete,
+        ),
+    )
+
+    private suspend fun sendUnit(
         method: String,
         path: String,
         key: String,
         body: String? = null,
         idempotencyKey: String? = null,
         confirmDelete: String? = null,
-    ): String = withContext(Dispatchers.IO) {
+    ) {
+        val request = buildRequest(
+            method = method,
+            path = path,
+            key = key,
+            body = body,
+            idempotencyKey = idempotencyKey,
+            confirmDelete = confirmDelete,
+        )
+        execute(request)
+    }
+
+    private fun buildRequest(
+        method: String,
+        path: String,
+        key: String,
+        body: String? = null,
+        idempotencyKey: String? = null,
+        confirmDelete: String? = null,
+    ): Request {
         val builder = Request.Builder()
             .url(url(path))
             .header("Authorization", "Bearer $key")
@@ -279,21 +309,59 @@ class InstaboxApi(
             }
 
         when (method) {
+            "GET" -> builder.get()
             "POST" -> builder.post((body ?: "{}").toRequestBody(JSON))
             "PATCH" -> builder.patch((body ?: "{}").toRequestBody(JSON))
             "DELETE" -> builder.delete()
             else -> error("unsupported method $method")
         }
-        execute(builder.build())
+        return builder.build()
     }
 
-    private fun execute(request: Request, httpClient: OkHttpClient = client): String =
-        httpClient.newCall(request).execute().use { response ->
-            val text = response.body?.string().orEmpty()
-            if (!response.isSuccessful) {
-                throw ApiException(parseError(text, response.code, response.message))
-            }
-            text
+    private suspend fun <T> decode(
+        deserializer: DeserializationStrategy<T>,
+        request: Request,
+        httpClient: OkHttpClient = client,
+    ): T = withContext(Dispatchers.IO) {
+        json.decodeFromString(deserializer, execute(request, httpClient))
+    }
+
+    private fun execClient(timeoutSeconds: Int): OkHttpClient {
+        val readTimeoutSeconds = timeoutSeconds.coerceAtLeast(1).toLong() + 30L
+        return execClients.computeIfAbsent(readTimeoutSeconds) {
+            client.newBuilder()
+                .readTimeout(readTimeoutSeconds, TimeUnit.SECONDS)
+                .build()
+        }
+    }
+
+    private suspend fun execute(request: Request, httpClient: OkHttpClient = client): String =
+        suspendCancellableCoroutine { continuation ->
+            val call = httpClient.newCall(request)
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (continuation.isActive) continuation.resumeWithException(e)
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    val result = runCatching {
+                        response.use { res ->
+                            val text = res.body?.string().orEmpty()
+                            if (!res.isSuccessful) {
+                                throw ApiException(parseError(text, res.code, res.message))
+                            }
+                            text
+                        }
+                    }
+                    if (continuation.isActive) {
+                        result.fold(
+                            onSuccess = { continuation.resume(it) },
+                            onFailure = { continuation.resumeWithException(it) },
+                        )
+                    }
+                }
+            })
         }
 
     private fun parseError(text: String, status: Int, message: String): ApiError =
@@ -303,6 +371,7 @@ class InstaboxApi(
             ApiError(
                 code = "http_$status",
                 message = message.ifBlank { "HTTP $status" },
+                retryable = isRetryableHttpStatus(status),
             )
         }
 
@@ -317,3 +386,6 @@ class InstaboxApi(
 }
 
 class ApiException(val apiError: ApiError) : Exception("${apiError.code}: ${apiError.message}")
+
+internal fun isRetryableHttpStatus(status: Int): Boolean =
+    status == 408 || status == 425 || status == 429 || status >= 500

@@ -1,14 +1,17 @@
 package sh.instabox.app.data
 
+import androidx.compose.runtime.Immutable
 import kotlinx.serialization.Serializable
 
 @Serializable
+@Immutable
 data class MachineList(
     val machines: List<Machine> = emptyList(),
     val nextCursor: String? = null,
 )
 
 @Serializable
+@Immutable
 data class Machine(
     val id: String,
     val name: String,
@@ -44,6 +47,7 @@ data class Machine(
 }
 
 @Serializable
+@Immutable
 data class MachineSpec(
     val vcpus: Int = 0,
     val memMiB: Int = 0,
@@ -52,12 +56,14 @@ data class MachineSpec(
 )
 
 @Serializable
+@Immutable
 data class MachineRuntime(
     val ready: Boolean = false,
     val processesPreserved: Boolean? = null,
 )
 
 @Serializable
+@Immutable
 data class Operation(
     val id: String,
     val machineId: String = "",
@@ -72,6 +78,7 @@ data class Operation(
 }
 
 @Serializable
+@Immutable
 data class ApiError(
     val code: String = "error",
     val message: String = "",
@@ -80,11 +87,13 @@ data class ApiError(
 )
 
 @Serializable
+@Immutable
 data class ErrorEnvelope(
     val error: ApiError,
 )
 
 @Serializable
+@Immutable
 data class Me(
     val userId: Long = 0,
     val login: String = "",
@@ -95,6 +104,7 @@ data class Me(
 )
 
 @Serializable
+@Immutable
 data class TemplateRef(
     val id: String = "",
     val version: String = "",
@@ -102,6 +112,7 @@ data class TemplateRef(
 )
 
 @Serializable
+@Immutable
 data class Storage(
     val sizeGiB: Int = 0,
     val mountPath: String = "/data",
@@ -111,6 +122,7 @@ data class Storage(
 )
 
 @Serializable
+@Immutable
 data class Template(
     val id: String,
     val version: String = "",
@@ -129,11 +141,13 @@ data class Template(
 )
 
 @Serializable
+@Immutable
 data class TemplateList(
     val templates: List<Template> = emptyList(),
 )
 
 @Serializable
+@Immutable
 data class PublicPort(
     val id: String = "",
     val machineId: String = "",
@@ -149,12 +163,14 @@ data class PublicPort(
 )
 
 @Serializable
+@Immutable
 data class PublicPortList(
     val enabled: Boolean = true,
     val ports: List<PublicPort> = emptyList(),
 )
 
 @Serializable
+@Immutable
 data class ExecResult(
     val stdout: String = "",
     val stderr: String = "",
@@ -167,6 +183,7 @@ data class ExecResult(
 )
 
 @Serializable
+@Immutable
 data class Desktop(
     val kind: String? = null,
     val installed: Boolean = false,
@@ -182,12 +199,14 @@ data class Desktop(
 )
 
 @Serializable
+@Immutable
 data class DesktopStream(
     val url: String = "",
     val expiresAt: String? = null,
 )
 
 @Serializable
+@Immutable
 data class SSHToken(
     val id: String = "",
     val name: String = "",
@@ -202,6 +221,7 @@ data class SSHToken(
 )
 
 @Serializable
+@Immutable
 data class Snapshot(
     val id: String,
     val name: String,
@@ -219,6 +239,7 @@ data class Snapshot(
 )
 
 @Serializable
+@Immutable
 data class SnapshotList(
     val snapshots: List<Snapshot> = emptyList(),
 )
