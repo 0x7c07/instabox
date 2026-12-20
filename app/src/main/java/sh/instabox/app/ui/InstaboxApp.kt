@@ -251,7 +251,7 @@ private fun LoginScreen(
                 Text("Agents Anywhere")
             }
             Text(
-                text = "远程管理 AI Agent 会话的工作台（内嵌网页）",
+                text = "远程管理 AI Agent 会话（原生客户端，支持配对、对话与审批）",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
