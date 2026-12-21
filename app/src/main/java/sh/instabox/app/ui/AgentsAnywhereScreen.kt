@@ -134,10 +134,6 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
-import java.time.Duration
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 @Composable
 fun AgentsAnywhereScreen(
@@ -161,9 +157,9 @@ fun AgentsAnywhereScreen(
         }
     }
 
-    AgentsAnywhereTheme {
+    AppTheme {
         Box(modifier = Modifier.fillMaxSize()) {
-            AaBackdrop()
+            AppBackdrop()
             when {
                 state.auth !is AuthState.SignedIn -> AaSignInScreen(
                     state = state,
@@ -204,7 +200,7 @@ private fun AaSignInScreen(
     viewModel: AgentsAnywhereViewModel,
     onBack: () -> Unit,
 ) {
-    val c = LocalAaColors.current
+    val c = LocalAppColors.current
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     var serverUrl by rememberSaveable { mutableStateOf(AppChannelConfig.current.defaultServerUrl) }
@@ -234,7 +230,7 @@ private fun AaSignInScreen(
                 .statusBarsPadding()
                 .padding(horizontal = 12.dp, vertical = 8.dp),
         ) {
-            AaIconActionButton(
+            AppIconActionButton(
                 icon = Icons.Rounded.ArrowBack,
                 contentDescription = "返回",
                 onClick = {
@@ -251,7 +247,7 @@ private fun AaSignInScreen(
                 .padding(top = 10.dp, bottom = 30.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            AaBrandMark(size = 78.dp)
+            AppBrandMark(size = 78.dp)
             Spacer(Modifier.height(20.dp))
             Text(
                 text = "Agents Anywhere",
@@ -268,20 +264,20 @@ private fun AaSignInScreen(
             )
             Spacer(Modifier.height(28.dp))
 
-            AaCard(
+            AppCard(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(28.dp),
                 padding = PaddingValues(20.dp),
             ) {
                 state.loginError?.let { error ->
-                    AaErrorBanner(message = error, modifier = Modifier.fillMaxWidth())
+                    AppErrorBanner(message = error, modifier = Modifier.fillMaxWidth())
                     Spacer(Modifier.height(14.dp))
                 }
 
                 val flow = state.deviceFlow
                 if (flow != null) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        AaIconTile(
+                        AppIconTile(
                             icon = Icons.Rounded.QrCode2,
                             tint = c.accent,
                             container = c.accentSoft,
@@ -354,7 +350,7 @@ private fun AaSignInScreen(
                         )
                     }
                     Spacer(Modifier.height(16.dp))
-                    AaGradientButton(
+                    AppGradientButton(
                         text = "打开授权页面",
                         icon = Icons.Rounded.OpenInNew,
                         onClick = { runCatching { uriHandler.openUri(flow.verificationUriComplete) } },
@@ -365,7 +361,7 @@ private fun AaSignInScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        AaSoftButton(
+                        AppSoftButton(
                             text = if (copied) "已复制" else "复制设备码",
                             icon = if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
                             onClick = {
@@ -380,7 +376,7 @@ private fun AaSignInScreen(
                             contentColor = if (copied) c.greenText else null,
                             borderColor = if (copied) c.green.copy(alpha = 0.26f) else null,
                         )
-                        AaSoftButton(
+                        AppSoftButton(
                             text = "取消",
                             onClick = viewModel::cancelDeviceFlow,
                             modifier = Modifier.weight(1f),
@@ -390,7 +386,7 @@ private fun AaSignInScreen(
                         )
                     }
                 } else {
-                    AaGradientButton(
+                    AppGradientButton(
                         text = if (state.signingIn) "正在获取设备码…" else "使用设备码登录",
                         icon = Icons.Rounded.QrCode2,
                         loading = state.signingIn,
@@ -419,7 +415,7 @@ private fun AaSignInScreen(
                         HorizontalDivider(Modifier.weight(1f), color = c.border)
                     }
                     Spacer(Modifier.height(16.dp))
-                    AaSoftButton(
+                    AppSoftButton(
                         text = if (showLocalLogin) "收起邮箱密码登录" else "使用邮箱密码登录",
                         icon = if (showLocalLogin) Icons.Rounded.ExpandLess else Icons.Rounded.AlternateEmail,
                         onClick = { showLocalLogin = !showLocalLogin },
@@ -432,7 +428,7 @@ private fun AaSignInScreen(
 
                     if (showLocalLogin) {
                         Spacer(Modifier.height(14.dp))
-                        AaTextField(
+                        AppTextField(
                             value = serverUrl,
                             onValueChange = {
                                 serverUrl = it
@@ -445,7 +441,7 @@ private fun AaSignInScreen(
                             leadingIcon = Icons.Rounded.Dns,
                         )
                         Spacer(Modifier.height(10.dp))
-                        AaTextField(
+                        AppTextField(
                             value = email,
                             onValueChange = {
                                 email = it
@@ -461,7 +457,7 @@ private fun AaSignInScreen(
                             ),
                         )
                         Spacer(Modifier.height(10.dp))
-                        AaTextField(
+                        AppTextField(
                             value = password,
                             onValueChange = {
                                 password = it
@@ -502,7 +498,7 @@ private fun AaSignInScreen(
                             ),
                         )
                         Spacer(Modifier.height(12.dp))
-                        AaGradientButton(
+                        AppGradientButton(
                             text = if (state.signingIn) "登录中…" else "登录",
                             loading = state.signingIn,
                             enabled = !state.signingIn && email.isNotBlank() && password.isNotEmpty(),
@@ -543,7 +539,7 @@ private fun AaSignInScreen(
                                     color = c.textSecondary,
                                 )
                                 Text(
-                                    text = aaShortHost(serverUrl),
+                                    text = appShortHost(serverUrl),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = c.textTertiary,
                                     maxLines = 1,
@@ -560,7 +556,7 @@ private fun AaSignInScreen(
                         AnimatedVisibility(visible = showServer) {
                             Column {
                                 Spacer(Modifier.height(6.dp))
-                                AaTextField(
+                                AppTextField(
                                     value = serverUrl,
                                     onValueChange = {
                                         serverUrl = it
@@ -608,7 +604,7 @@ private fun AaDevicesScreen(
     viewModel: AgentsAnywhereViewModel,
     onBack: () -> Unit,
 ) {
-    val c = LocalAaColors.current
+    val c = LocalAppColors.current
     val auth = state.auth as? AuthState.SignedIn
     val user = auth?.user
     val onlineCount = state.devices.count { it.presence.equals("online", ignoreCase = true) }
@@ -626,7 +622,7 @@ private fun AaDevicesScreen(
             .fillMaxSize()
             .navigationBarsPadding(),
     ) {
-        AaTopBar(
+        AppTopBar(
             title = "Agents Anywhere",
             subtitle = user?.label ?: "工作区",
             subtitleDotColor = when {
@@ -636,14 +632,14 @@ private fun AaDevicesScreen(
             },
             onBack = onBack,
             actions = {
-                AaIconActionButton(
+                AppIconActionButton(
                     icon = Icons.Rounded.Refresh,
                     contentDescription = "刷新设备",
                     onClick = viewModel::loadDevices,
                     enabled = !state.devicesLoading,
                     loading = state.devicesLoading,
                 )
-                AaIconActionButton(
+                AppIconActionButton(
                     icon = Icons.Rounded.Logout,
                     contentDescription = "退出登录",
                     onClick = viewModel::signOut,
@@ -651,7 +647,7 @@ private fun AaDevicesScreen(
                 )
             },
         )
-        AaNoticeBanner(state.notice, viewModel::dismissNotice)
+        AppNoticeBanner(state.notice, viewModel::dismissNotice)
 
         Box(
             modifier = Modifier
@@ -660,20 +656,20 @@ private fun AaDevicesScreen(
         ) {
             when {
                 state.devicesLoading && state.devices.isEmpty() -> {
-                    AaLoadingState(
+                    AppLoadingState(
                         text = "正在同步设备…",
                         modifier = Modifier.align(Alignment.Center),
                     )
                 }
                 state.devicesError != null && state.devices.isEmpty() -> {
-                    AaErrorState(
+                    AppErrorState(
                         message = state.devicesError,
                         onRetry = viewModel::loadDevices,
                         modifier = Modifier.align(Alignment.Center),
                     )
                 }
                 state.devices.isEmpty() -> {
-                    AaEmptyState(
+                    AppEmptyState(
                         icon = Icons.Rounded.Devices,
                         title = "还没有已连接的设备",
                         message = "在电脑上启动 Agents Anywhere Connector 并登录同一账号，然后刷新设备列表。",
@@ -692,7 +688,7 @@ private fun AaDevicesScreen(
                             AaWorkspaceHero(
                                 userLabel = user?.label ?: "工作区",
                                 userEmail = user?.email,
-                                serverHost = aaShortHost(auth?.serverUrl.orEmpty()),
+                                serverHost = appShortHost(auth?.serverUrl.orEmpty()),
                                 online = onlineCount,
                                 total = state.devices.size,
                                 activeSessions = activeTotal,
@@ -700,7 +696,7 @@ private fun AaDevicesScreen(
                             )
                         }
                         item(key = "section") {
-                            AaSectionHeader(
+                            AppSectionHeader(
                                 title = "我的设备",
                                 trailing = "共 ${state.devices.size} 台",
                                 modifier = Modifier.padding(top = 4.dp),
@@ -708,7 +704,7 @@ private fun AaDevicesScreen(
                         }
                         state.devicesError?.let { message ->
                             item(key = "error") {
-                                AaErrorBanner(
+                                AppErrorBanner(
                                     message = message,
                                     modifier = Modifier.fillMaxWidth(),
                                     onRetry = viewModel::loadDevices,
@@ -738,7 +734,7 @@ private fun AaWorkspaceHero(
     activeSessions: Long,
     pendingApprovals: Long,
 ) {
-    val c = LocalAaColors.current
+    val c = LocalAppColors.current
     val shape = RoundedCornerShape(26.dp)
     val initial = userLabel.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "A"
     val subtitle = listOfNotNull(
@@ -829,7 +825,7 @@ private fun AaHeroStat(
     modifier: Modifier = Modifier,
     highlight: Boolean = false,
 ) {
-    val c = LocalAaColors.current
+    val c = LocalAppColors.current
     val shape = RoundedCornerShape(16.dp)
     Column(
         modifier = modifier
@@ -860,7 +856,7 @@ private fun AaDeviceCard(
     device: ListDevicesResponseDeviceRecord,
     onClick: () -> Unit,
 ) {
-    val c = LocalAaColors.current
+    val c = LocalAppColors.current
     val online = device.presence.equals("online", ignoreCase = true)
     val encrypted = device.modeHint == "encrypted"
     val platform = device.platform.lowercase()
@@ -873,14 +869,14 @@ private fun AaDeviceCard(
     val active = device.summary?.activeSessions
     val approvals = device.summary?.pendingApprovals
 
-    AaCard(
+    AppCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(24.dp),
         padding = PaddingValues(16.dp),
         onClick = onClick,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            AaIconTile(
+            AppIconTile(
                 icon = icon,
                 tint = if (online) c.accent else c.textSecondary,
                 container = if (online) c.accentSoft else c.surfaceMuted,
@@ -910,7 +906,7 @@ private fun AaDeviceCard(
                 )
             }
             Spacer(Modifier.width(8.dp))
-            AaPill(
+            AppPill(
                 text = if (online) "在线" else "离线",
                 container = if (online) c.greenSoft else c.surfaceMuted,
                 contentColor = if (online) c.greenText else c.textSecondary,
@@ -922,7 +918,7 @@ private fun AaDeviceCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            AaPill(
+            AppPill(
                 text = if (encrypted) "端到端加密" else "普通模式",
                 container = if (encrypted) c.accentSoft else c.surfaceMuted,
                 contentColor = if (encrypted) c.accentText else c.textSecondary,
@@ -954,7 +950,7 @@ private fun AaDeviceCard(
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 active?.let {
-                    AaMetricChip(
+                    AppMetricChip(
                         icon = Icons.Rounded.Chat,
                         text = "$it 个活跃会话",
                         contentColor = c.accentText,
@@ -962,7 +958,7 @@ private fun AaDeviceCard(
                     )
                 }
                 approvals?.takeIf { it > 0 }?.let {
-                    AaMetricChip(
+                    AppMetricChip(
                         icon = Icons.Rounded.HourglassEmpty,
                         text = "$it 项待审批",
                         contentColor = c.amberText,
@@ -981,7 +977,7 @@ private fun AaDeviceCard(
             )
             Spacer(Modifier.width(5.dp))
             Text(
-                text = "最近活跃 ${formatAaTime(device.lastSeenAt)}",
+                text = "最近活跃 ${appFormatTime(device.lastSeenAt)}",
                 style = MaterialTheme.typography.labelSmall,
                 color = c.textTertiary,
                 modifier = Modifier.weight(1f),
@@ -1001,7 +997,7 @@ private fun AaSessionsScreen(
     state: AgentsAnywhereUiState,
     viewModel: AgentsAnywhereViewModel,
 ) {
-    val c = LocalAaColors.current
+    val c = LocalAppColors.current
     val device = state.devices.firstOrNull { it.id == state.selectedDeviceId }
     val requiresPairing = state.sessionsError?.contains("端到端配对") == true
     val deviceOnline = device?.presence.equals("online", ignoreCase = true)
@@ -1011,7 +1007,7 @@ private fun AaSessionsScreen(
             .fillMaxSize()
             .navigationBarsPadding(),
     ) {
-        AaTopBar(
+        AppTopBar(
             title = device?.name ?: "会话",
             subtitle = device?.let {
                 "${platformLabel(it.platform)} · ${modeLabel(it.modeHint)}"
@@ -1019,7 +1015,7 @@ private fun AaSessionsScreen(
             subtitleDotColor = device?.let { if (deviceOnline) c.green else c.textTertiary },
             onBack = viewModel::closeDevice,
             actions = {
-                AaIconActionButton(
+                AppIconActionButton(
                     icon = Icons.Rounded.Refresh,
                     contentDescription = "刷新会话",
                     onClick = viewModel::refreshSessions,
@@ -1028,7 +1024,7 @@ private fun AaSessionsScreen(
                 )
             },
         )
-        AaNoticeBanner(state.notice, viewModel::dismissNotice)
+        AppNoticeBanner(state.notice, viewModel::dismissNotice)
 
         Box(
             modifier = Modifier
@@ -1043,20 +1039,20 @@ private fun AaSessionsScreen(
                     )
                 }
                 state.sessionsLoading && state.sessions.isEmpty() -> {
-                    AaLoadingState(
+                    AppLoadingState(
                         text = "正在同步会话…",
                         modifier = Modifier.align(Alignment.Center),
                     )
                 }
                 state.sessionsError != null && state.sessions.isEmpty() -> {
-                    AaErrorState(
+                    AppErrorState(
                         message = state.sessionsError,
                         onRetry = viewModel::refreshSessions,
                         modifier = Modifier.align(Alignment.Center),
                     )
                 }
                 state.sessions.isEmpty() -> {
-                    AaEmptyState(
+                    AppEmptyState(
                         icon = Icons.Rounded.ChatBubbleOutline,
                         title = "暂无会话",
                         message = "这台设备还没有 Agent 会话。",
@@ -1073,7 +1069,7 @@ private fun AaSessionsScreen(
                     ) {
                         device?.let { item(key = "device") { AaDeviceSummaryStrip(device) } }
                         item(key = "section") {
-                            AaSectionHeader(
+                            AppSectionHeader(
                                 title = "最近会话",
                                 trailing = "${state.sessions.size} 个",
                                 modifier = Modifier.padding(top = 4.dp),
@@ -1081,7 +1077,7 @@ private fun AaSessionsScreen(
                         }
                         state.sessionsError?.let { message ->
                             item(key = "error") {
-                                AaErrorBanner(
+                                AppErrorBanner(
                                     message = message,
                                     modifier = Modifier.fillMaxWidth(),
                                     onRetry = viewModel::refreshSessions,
@@ -1106,8 +1102,8 @@ private fun AaPairingRequiredCard(
     onStart: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val c = LocalAaColors.current
-    AaCard(
+    val c = LocalAppColors.current
+    AppCard(
         modifier = modifier
             .padding(24.dp)
             .widthIn(max = 380.dp),
@@ -1118,7 +1114,7 @@ private fun AaPairingRequiredCard(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            AaIconTile(
+            AppIconTile(
                 icon = Icons.Rounded.Lock,
                 tint = c.accent,
                 container = c.accentSoft,
@@ -1142,7 +1138,7 @@ private fun AaPairingRequiredCard(
                 lineHeight = 20.sp,
             )
             Spacer(Modifier.height(20.dp))
-            AaGradientButton(
+            AppGradientButton(
                 text = "开始端到端配对",
                 icon = Icons.Rounded.LockOpen,
                 onClick = onStart,
@@ -1154,7 +1150,7 @@ private fun AaPairingRequiredCard(
 
 @Composable
 private fun AaDeviceSummaryStrip(device: ListDevicesResponseDeviceRecord) {
-    val c = LocalAaColors.current
+    val c = LocalAppColors.current
     val online = device.presence.equals("online", ignoreCase = true)
     val encrypted = device.modeHint == "encrypted"
     val platform = device.platform.lowercase()
@@ -1167,13 +1163,13 @@ private fun AaDeviceSummaryStrip(device: ListDevicesResponseDeviceRecord) {
     val active = device.summary?.activeSessions
     val approvals = device.summary?.pendingApprovals
 
-    AaCard(
+    AppCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
         padding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            AaIconTile(
+            AppIconTile(
                 icon = icon,
                 tint = if (online) c.accent else c.textSecondary,
                 container = if (online) c.accentSoft else c.surfaceMuted,
@@ -1183,14 +1179,14 @@ private fun AaDeviceSummaryStrip(device: ListDevicesResponseDeviceRecord) {
             Spacer(Modifier.width(11.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    AaPill(
+                    AppPill(
                         text = if (online) "在线" else "离线",
                         container = if (online) c.greenSoft else c.surfaceMuted,
                         contentColor = if (online) c.greenText else c.textSecondary,
                         dotColor = if (online) c.green else c.textTertiary,
                     )
                     Spacer(Modifier.width(7.dp))
-                    AaPill(
+                    AppPill(
                         text = if (encrypted) "端到端加密" else "普通模式",
                         container = if (encrypted) c.accentSoft else c.surfaceMuted,
                         contentColor = if (encrypted) c.accentText else c.textSecondary,
@@ -1213,7 +1209,7 @@ private fun AaDeviceSummaryStrip(device: ListDevicesResponseDeviceRecord) {
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 active?.let {
-                    AaMetricChip(
+                    AppMetricChip(
                         icon = Icons.Rounded.Chat,
                         text = "$it 个活跃会话",
                         contentColor = c.accentText,
@@ -1221,7 +1217,7 @@ private fun AaDeviceSummaryStrip(device: ListDevicesResponseDeviceRecord) {
                     )
                 }
                 approvals?.takeIf { it > 0 }?.let {
-                    AaMetricChip(
+                    AppMetricChip(
                         icon = Icons.Rounded.HourglassEmpty,
                         text = "$it 项待审批",
                         contentColor = c.amberText,
@@ -1273,12 +1269,12 @@ private fun AaSessionCard(
     session: AapSession,
     onClick: () -> Unit,
 ) {
-    val c = LocalAaColors.current
+    val c = LocalAppColors.current
     val agentName = session.agent.title?.takeIf { it.isNotBlank() } ?: session.agent.id
     val cwd = session.cwd?.takeIf { it.isNotBlank() }
     val pending = session.pendingInteractionCount ?: 0
 
-    AaCard(
+    AppCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp),
         padding = PaddingValues(15.dp),
@@ -1311,7 +1307,7 @@ private fun AaSessionCard(
                     )
                     if (session.isPinned) {
                         Spacer(Modifier.width(8.dp))
-                        AaPill(
+                        AppPill(
                             text = "置顶",
                             container = c.accentSoft,
                             contentColor = c.accentText,
@@ -1324,17 +1320,17 @@ private fun AaSessionCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    AaPill(
+                    AppPill(
                         text = agentName,
                         container = c.surfaceMuted,
                         contentColor = c.textSecondary,
                         icon = Icons.Rounded.AutoAwesome,
                         modifier = Modifier.widthIn(max = 150.dp),
                     )
-                    AaStatusPill(session.status)
+                    AppStatusPill(session.status)
                     Spacer(Modifier.weight(1f))
                     Text(
-                        text = formatAaTime(session.updatedAt),
+                        text = appFormatTime(session.updatedAt),
                         style = MaterialTheme.typography.labelSmall,
                         color = c.textTertiary,
                         maxLines = 1,
@@ -1364,7 +1360,7 @@ private fun AaSessionCard(
                 }
                 if (pending > 0) {
                     Spacer(Modifier.height(10.dp))
-                    AaPill(
+                    AppPill(
                         text = "等待审批 $pending 项",
                         container = c.amberSoft,
                         contentColor = c.amberText,
@@ -1391,7 +1387,7 @@ private fun AaConversationScreen(
     conversation: AaConversationUi,
     viewModel: AgentsAnywhereViewModel,
 ) {
-    val c = LocalAaColors.current
+    val c = LocalAppColors.current
     val session = conversation.session
     val uriHandler = LocalUriHandler.current
     val listState = rememberLazyListState()
@@ -1428,14 +1424,14 @@ private fun AaConversationScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        AaTopBar(
+        AppTopBar(
             title = session?.title?.ifBlank { "会话" } ?: "会话",
             subtitle = subtitle,
             subtitleDotColor = if (status != null) statusDot else null,
             onBack = viewModel::closeSession,
             actions = {
                 if (conversation.running) {
-                    AaIconActionButton(
+                    AppIconActionButton(
                         icon = Icons.Rounded.StopCircle,
                         contentDescription = "中断运行",
                         onClick = viewModel::interruptSession,
@@ -1444,11 +1440,11 @@ private fun AaConversationScreen(
                 }
             },
         )
-        AaNoticeBanner(state.notice, viewModel::dismissNotice)
+        AppNoticeBanner(state.notice, viewModel::dismissNotice)
 
         val topError = conversation.error ?: conversation.loadError
         if (topError != null) {
-            AaErrorBanner(
+            AppErrorBanner(
                 message = topError,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1473,20 +1469,20 @@ private fun AaConversationScreen(
         ) {
             when {
                 conversation.turns.isEmpty() && conversation.loadState == "loading" -> {
-                    AaLoadingState(
+                    AppLoadingState(
                         text = "正在加载会话…",
                         modifier = Modifier.align(Alignment.Center),
                     )
                 }
                 conversation.turns.isEmpty() && conversation.loadState == "failed" -> {
-                    AaErrorState(
+                    AppErrorState(
                         message = conversation.loadError ?: "无法加载会话历史",
                         onRetry = viewModel::retryConversation,
                         modifier = Modifier.align(Alignment.Center),
                     )
                 }
                 conversation.turns.isEmpty() -> {
-                    AaEmptyState(
+                    AppEmptyState(
                         icon = Icons.Rounded.ChatBubbleOutline,
                         title = "开始对话",
                         message = "发送第一条指令，Agent 会在这里回复。",
@@ -1537,7 +1533,7 @@ private fun AaConversationScreen(
                     .padding(horizontal = 16.dp, vertical = 3.dp),
                 horizontalArrangement = Arrangement.Center,
             ) {
-                AaPill(
+                AppPill(
                     text = "队列中有 ${conversation.queued.size} 条待发消息",
                     container = c.surfaceMuted,
                     contentColor = c.textSecondary,
@@ -1579,7 +1575,7 @@ private fun AaConversationScreen(
 
 @Composable
 private fun AaTimelineItemRow(item: AaTimelineItemUi) {
-    val c = LocalAaColors.current
+    val c = LocalAppColors.current
     when {
         item.type == "user" -> {
             val text = item.parts.joinToString("\n") { it.displayText() }.ifBlank {
@@ -1719,13 +1715,13 @@ private fun AaTimelineItemRow(item: AaTimelineItemUi) {
                 ?: item.input?.trim()?.takeIf { it.isNotBlank() }
             val isLong = body != null && (body.length > 320 || body.lineSequence().count() > 6)
 
-            AaCard(
+            AppCard(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
                 padding = PaddingValues(13.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    AaIconTile(
+                    AppIconTile(
                         icon = Icons.Rounded.Terminal,
                         tint = tint,
                         container = tint.copy(alpha = 0.14f),
@@ -1755,7 +1751,7 @@ private fun AaTimelineItemRow(item: AaTimelineItemUi) {
                     }
                     if (item.status != null) {
                         Spacer(Modifier.width(8.dp))
-                        AaToolStatusPill(item.status)
+                        AppToolStatusPill(item.status)
                     }
                 }
                 if (body != null) {
@@ -1801,7 +1797,7 @@ private fun AaTimelineItemRow(item: AaTimelineItemUi) {
             }
         }
         item.type == "slot_ref" -> {
-            AaCard(
+            AppCard(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
                 padding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
@@ -1835,7 +1831,7 @@ private fun AaTimelineItemRow(item: AaTimelineItemUi) {
                     .padding(vertical = 3.dp),
                 horizontalArrangement = Arrangement.Center,
             ) {
-                AaPill(
+                AppPill(
                     text = text,
                     container = c.surfaceMuted,
                     contentColor = c.textSecondary,
@@ -1859,7 +1855,7 @@ private fun AaTimelineItemRow(item: AaTimelineItemUi) {
 
 @Composable
 private fun AaMessagePart(part: AapContentPart) {
-    val c = LocalAaColors.current
+    val c = LocalAppColors.current
     when (part.type) {
         "file_ref" -> {
             val shape = RoundedCornerShape(12.dp)
@@ -1976,10 +1972,10 @@ private fun AaInteractionCard(
     onRespond: (actionId: String, input: JsonElement?) -> Unit,
     onOpenUrl: (String) -> Unit,
 ) {
-    val c = LocalAaColors.current
+    val c = LocalAppColors.current
     var pendingConfirm by remember(interaction.id) { mutableStateOf<AapInteractionAction?>(null) }
 
-    AaCard(
+    AppCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp),
         padding = PaddingValues(15.dp),
@@ -1987,7 +1983,7 @@ private fun AaInteractionCard(
         highlightColor = if (interaction.blocking) c.amber else null,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            AaIconTile(
+            AppIconTile(
                 icon = if (interaction.blocking) Icons.Rounded.Shield else Icons.Rounded.Info,
                 tint = if (interaction.blocking) c.amber else c.accent,
                 container = if (interaction.blocking) c.amberSoft else c.accentSoft,
@@ -2017,7 +2013,7 @@ private fun AaInteractionCard(
             }
             if (interaction.blocking) {
                 Spacer(Modifier.width(8.dp))
-                AaPill(
+                AppPill(
                     text = "等待处理",
                     container = c.amberSoft,
                     contentColor = c.amberText,
@@ -2051,7 +2047,7 @@ private fun AaInteractionCard(
                     when (action.kind) {
                         "button" -> {
                             val danger = action.tone == "danger" || action.tone == "warning"
-                            AaSoftButton(
+                            AppSoftButton(
                                 text = action.label.ifBlank { action.id },
                                 onClick = {
                                     if (action.confirm != null) pendingConfirm = action
@@ -2066,7 +2062,7 @@ private fun AaInteractionCard(
                         "text_input" -> AaTextInputAction(action = action, onRespond = onRespond)
                         "open_url" -> {
                             action.url?.takeIf { it.isNotBlank() }?.let { url ->
-                                AaSoftButton(
+                                AppSoftButton(
                                     text = action.label.ifBlank { "打开授权页面" },
                                     icon = Icons.Rounded.OpenInNew,
                                     onClick = { onOpenUrl(url) },
@@ -2134,11 +2130,11 @@ private fun AaTextInputAction(
     action: AapInteractionAction,
     onRespond: (String, JsonElement?) -> Unit,
 ) {
-    val c = LocalAaColors.current
+    val c = LocalAppColors.current
     var value by remember(action.id) { mutableStateOf(action.initialValue.orEmpty()) }
     val multiline = action.multiline == true
     Column(modifier = Modifier.fillMaxWidth()) {
-        AaTextField(
+        AppTextField(
             value = value,
             onValueChange = { value = it },
             modifier = Modifier.fillMaxWidth(),
@@ -2149,7 +2145,7 @@ private fun AaTextInputAction(
             maxLines = if (multiline) 4 else 1,
         )
         Spacer(Modifier.height(8.dp))
-        AaGradientButton(
+        AppGradientButton(
             text = action.submitLabel?.ifBlank { action.label } ?: "提交",
             enabled = value.isNotBlank(),
             onClick = { onRespond(action.id, JsonPrimitive(value)) },
@@ -2164,7 +2160,7 @@ private fun AaFormAction(
     action: AapInteractionAction,
     onRespond: (String, JsonElement?) -> Unit,
 ) {
-    val c = LocalAaColors.current
+    val c = LocalAppColors.current
     val fields = action.fields.orEmpty()
     val textValues = remember(action.id) { mutableStateMapOf<String, String>() }
     val selections = remember(action.id) { mutableStateMapOf<String, String>() }
@@ -2229,7 +2225,7 @@ private fun AaFormAction(
                 }
                 else -> {
                     val secret = field.input.secret == true
-                    AaTextField(
+                    AppTextField(
                         value = textValues[field.id].orEmpty(),
                         onValueChange = { textValues[field.id] = it },
                         modifier = Modifier.fillMaxWidth(),
@@ -2245,7 +2241,7 @@ private fun AaFormAction(
                 }
             }
         }
-        AaGradientButton(
+        AppGradientButton(
             text = action.submitLabel?.ifBlank { "提交" } ?: "提交",
             onClick = {
                 val input = buildJsonObject {
@@ -2281,7 +2277,7 @@ private fun AaOptionRow(
     multi: Boolean,
     onClick: () -> Unit,
 ) {
-    val c = LocalAaColors.current
+    val c = LocalAppColors.current
     val shape = RoundedCornerShape(12.dp)
     val boxShape = if (multi) RoundedCornerShape(5.dp) else CircleShape
     Row(
@@ -2336,7 +2332,7 @@ private fun AaComposer(
     sending: Boolean,
     onSend: (String, () -> Unit) -> Unit,
 ) {
-    val c = LocalAaColors.current
+    val c = LocalAppColors.current
     var draft by rememberSaveable(sessionId) { mutableStateOf("") }
     val canSend = enabled && draft.isNotBlank()
     val shape = CircleShape
@@ -2447,7 +2443,7 @@ private fun AaPairingOverlay(
     onRetry: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    val c = LocalAaColors.current
+    val c = LocalAppColors.current
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -2460,7 +2456,7 @@ private fun AaPairingOverlay(
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            AaIconActionButton(
+            AppIconActionButton(
                 icon = Icons.Rounded.Close,
                 contentDescription = "取消配对",
                 onClick = onCancel,
@@ -2486,7 +2482,7 @@ private fun AaPairingOverlay(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             item {
-                AaCard(
+                AppCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .widthIn(max = 420.dp),
@@ -2497,7 +2493,7 @@ private fun AaPairingOverlay(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    AaBrandMark(size = 64.dp, icon = Icons.Rounded.Lock)
+                    AppBrandMark(size = 64.dp, icon = Icons.Rounded.Lock)
                     Spacer(Modifier.height(16.dp))
                     Text(
                         text = pairing.deviceName.ifBlank { "设备" },
@@ -2518,7 +2514,7 @@ private fun AaPairingOverlay(
                                 color = c.accent,
                             )
                             Spacer(Modifier.height(16.dp))
-                            AaPill(
+                            AppPill(
                                 text = "等待设备允许",
                                 container = c.amberSoft,
                                 contentColor = c.amberText,
@@ -2537,7 +2533,7 @@ private fun AaPairingOverlay(
                                 lineHeight = 20.sp,
                             )
                             Spacer(Modifier.height(20.dp))
-                            AaSoftButton(
+                            AppSoftButton(
                                 text = "取消配对",
                                 onClick = onCancel,
                                 modifier = Modifier.fillMaxWidth(),
@@ -2620,7 +2616,7 @@ private fun AaPairingOverlay(
                                 }
                             }
                             Spacer(Modifier.height(20.dp))
-                            AaGradientButton(
+                            AppGradientButton(
                                 text = "确认一致并继续",
                                 icon = Icons.Rounded.CheckCircle,
                                 onClick = onConfirm,
@@ -2638,7 +2634,7 @@ private fun AaPairingOverlay(
                                 color = c.accent,
                             )
                             Spacer(Modifier.height(16.dp))
-                            AaPill(
+                            AppPill(
                                 text = "正在验证",
                                 container = c.accentSoft,
                                 contentColor = c.accentText,
@@ -2654,7 +2650,7 @@ private fun AaPairingOverlay(
                             )
                         }
                         else -> {
-                            AaIconTile(
+                            AppIconTile(
                                 icon = Icons.Rounded.ErrorOutline,
                                 tint = c.red,
                                 container = c.redSoft,
@@ -2669,12 +2665,12 @@ private fun AaPairingOverlay(
                                 color = c.textPrimary,
                             )
                             Spacer(Modifier.height(10.dp))
-                            AaErrorBanner(
+                            AppErrorBanner(
                                 message = pairing.error ?: "配对失败，请重试",
                                 modifier = Modifier.fillMaxWidth(),
                             )
                             Spacer(Modifier.height(18.dp))
-                            AaGradientButton(
+                            AppGradientButton(
                                 text = "重新发起配对",
                                 icon = Icons.Rounded.Refresh,
                                 onClick = onRetry,
@@ -2730,23 +2726,6 @@ private fun modeLabel(modeHint: String?): String =
 private fun formatSasCode(raw: String): String {
     val alnum = raw.filter { it.isLetterOrDigit() }.uppercase()
     return if (alnum.length > 4) alnum.chunked(4).joinToString("-") else raw.uppercase()
-}
-
-private fun formatAaTime(raw: String?): String {
-    if (raw.isNullOrBlank()) return "—"
-    return runCatching {
-        val instant = Instant.parse(raw)
-        val seconds = Duration.between(instant, Instant.now()).seconds
-        when {
-            seconds in 0..59 -> "刚刚"
-            seconds in 60..3_599 -> "${seconds / 60} 分钟前"
-            seconds in 3_600..86_399 -> "${seconds / 3_600} 小时前"
-            seconds in 86_400..2_591_999 -> "${seconds / 86_400} 天前"
-            else -> DateTimeFormatter.ofPattern("MM-dd HH:mm")
-                .withZone(ZoneId.systemDefault())
-                .format(instant)
-        }
-    }.getOrDefault(raw)
 }
 
 private fun AapContentPart.displayText(): String = when (type) {

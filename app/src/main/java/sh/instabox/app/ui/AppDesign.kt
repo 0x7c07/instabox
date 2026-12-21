@@ -27,6 +27,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ErrorOutline
@@ -62,9 +63,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 @Immutable
-internal data class AaColors(
+internal data class AppColors(
     val dark: Boolean,
     val backgroundTop: Color,
     val backgroundBottom: Color,
@@ -97,7 +102,7 @@ internal data class AaColors(
     val heroEnd: Color,
 )
 
-private val AaDarkColors = AaColors(
+private val AaDarkColors = AppColors(
     dark = true,
     backgroundTop = Color(0xFF070C17),
     backgroundBottom = Color(0xFF0B1222),
@@ -130,7 +135,7 @@ private val AaDarkColors = AaColors(
     heroEnd = Color(0xFF0E1B31),
 )
 
-private val AaLightColors = AaColors(
+private val AaLightColors = AppColors(
     dark = false,
     backgroundTop = Color(0xFFF7F9FE),
     backgroundBottom = Color(0xFFEEF3FB),
@@ -163,11 +168,14 @@ private val AaLightColors = AaColors(
     heroEnd = Color(0xFFFFFFFF),
 )
 
-internal val LocalAaColors = staticCompositionLocalOf { AaDarkColors }
+internal val LocalAppColors = staticCompositionLocalOf { AaDarkColors }
 
 @Composable
-internal fun AgentsAnywhereTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
+internal fun AppTheme(
+    darkTheme: Boolean = isSystemInDarkTheme(),
+    content: @Composable () -> Unit,
+) {
+    val dark = darkTheme
     val c = if (dark) AaDarkColors else AaLightColors
     val scheme = if (dark) {
         darkColorScheme(
@@ -228,14 +236,14 @@ internal fun AgentsAnywhereTheme(content: @Composable () -> Unit) {
             onErrorContainer = c.redText,
         )
     }
-    CompositionLocalProvider(LocalAaColors provides c) {
+    CompositionLocalProvider(LocalAppColors provides c) {
         MaterialTheme(colorScheme = scheme, content = content)
     }
 }
 
 @Composable
-internal fun AaBackdrop(modifier: Modifier = Modifier) {
-    val c = LocalAaColors.current
+internal fun AppBackdrop(modifier: Modifier = Modifier) {
+    val c = LocalAppColors.current
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -268,7 +276,7 @@ internal fun AaBackdrop(modifier: Modifier = Modifier) {
 }
 
 @Composable
-internal fun AaCard(
+internal fun AppCard(
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(22.dp),
     padding: PaddingValues = PaddingValues(16.dp),
@@ -277,7 +285,7 @@ internal fun AaCard(
     highlightColor: Color? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val c = LocalAaColors.current
+    val c = LocalAppColors.current
     val shadowModifier = if (!c.dark) {
         Modifier.shadow(
             elevation = if (onClick != null) 6.dp else 3.dp,
@@ -306,18 +314,19 @@ internal fun AaCard(
 }
 
 @Composable
-internal fun AaBrandMark(
+internal fun AppBrandMark(
     modifier: Modifier = Modifier,
     size: Dp = 72.dp,
     icon: ImageVector = Icons.Rounded.AutoAwesome,
+    shadowElevation: Dp = 14.dp,
 ) {
-    val c = LocalAaColors.current
+    val c = LocalAppColors.current
     val shape = RoundedCornerShape(size * 0.3f)
     Box(
         modifier = modifier
             .size(size)
             .shadow(
-                elevation = 14.dp,
+                elevation = shadowElevation,
                 shape = shape,
                 ambientColor = c.gradStart.copy(alpha = 0.4f),
                 spotColor = c.gradEnd.copy(alpha = 0.28f),
@@ -356,7 +365,7 @@ internal fun AaBrandMark(
 }
 
 @Composable
-internal fun AaIconTile(
+internal fun AppIconTile(
     icon: ImageVector,
     tint: Color,
     container: Color,
@@ -384,14 +393,14 @@ internal fun AaIconTile(
 }
 
 @Composable
-internal fun AaTopBar(
+internal fun AppTopBar(
     title: String,
     subtitle: String? = null,
     subtitleDotColor: Color? = null,
     onBack: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
-    val c = LocalAaColors.current
+    val c = LocalAppColors.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -400,7 +409,7 @@ internal fun AaTopBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (onBack != null) {
-            AaIconActionButton(
+            AppIconActionButton(
                 icon = Icons.Rounded.ArrowBack,
                 contentDescription = "返回",
                 onClick = onBack,
@@ -452,7 +461,7 @@ internal fun AaTopBar(
 }
 
 @Composable
-internal fun AaIconActionButton(
+internal fun AppIconActionButton(
     icon: ImageVector,
     contentDescription: String,
     onClick: () -> Unit,
@@ -462,7 +471,7 @@ internal fun AaIconActionButton(
     tint: Color? = null,
     containerColor: Color? = null,
 ) {
-    val c = LocalAaColors.current
+    val c = LocalAppColors.current
     val shape = CircleShape
     val shadowModifier = if (!c.dark) {
         Modifier.shadow(
@@ -500,7 +509,7 @@ internal fun AaIconActionButton(
 }
 
 @Composable
-internal fun AaGradientButton(
+internal fun AppGradientButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -509,7 +518,7 @@ internal fun AaGradientButton(
     loading: Boolean = false,
     height: Dp = 52.dp,
 ) {
-    val c = LocalAaColors.current
+    val c = LocalAppColors.current
     val shape = RoundedCornerShape(18.dp)
     val shadowModifier = if (enabled) {
         Modifier.shadow(
@@ -575,7 +584,7 @@ internal fun AaGradientButton(
 }
 
 @Composable
-internal fun AaSoftButton(
+internal fun AppSoftButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -587,7 +596,7 @@ internal fun AaSoftButton(
     borderColor: Color? = null,
     height: Dp = 48.dp,
 ) {
-    val c = LocalAaColors.current
+    val c = LocalAppColors.current
     val shape = RoundedCornerShape(16.dp)
     val fg = if (enabled) contentColor ?: c.accentText else c.textTertiary
     val bg = if (enabled) containerColor ?: c.accentSoft else c.surfaceMuted
@@ -602,7 +611,7 @@ internal fun AaSoftButton(
         contentAlignment = Alignment.Center,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp),
+            modifier = Modifier.padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -633,7 +642,7 @@ internal fun AaSoftButton(
 }
 
 @Composable
-internal fun AaTextField(
+internal fun AppTextField(
     value: String,
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -650,7 +659,7 @@ internal fun AaTextField(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     isError: Boolean = false,
 ) {
-    val c = LocalAaColors.current
+    val c = LocalAppColors.current
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
@@ -710,7 +719,7 @@ internal fun AaTextField(
 }
 
 @Composable
-internal fun AaPill(
+internal fun AppPill(
     text: String,
     container: Color,
     contentColor: Color,
@@ -756,15 +765,15 @@ internal fun AaPill(
 }
 
 @Composable
-internal fun AaStatusPill(status: String?, modifier: Modifier = Modifier) {
-    val c = LocalAaColors.current
+internal fun AppStatusPill(status: String?, modifier: Modifier = Modifier) {
+    val c = LocalAppColors.current
     val (fg, bg) = when (status) {
         "running", "in_progress", "completed" -> c.greenText to c.greenSoft
         "waiting_interaction", "pending" -> c.amberText to c.amberSoft
         "error", "failed" -> c.redText to c.redSoft
         else -> c.textSecondary to c.surfaceMuted
     }
-    AaPill(
+    AppPill(
         text = statusLabel(status),
         container = bg,
         contentColor = fg,
@@ -774,15 +783,15 @@ internal fun AaStatusPill(status: String?, modifier: Modifier = Modifier) {
 }
 
 @Composable
-internal fun AaToolStatusPill(status: String?, modifier: Modifier = Modifier) {
-    val c = LocalAaColors.current
+internal fun AppToolStatusPill(status: String?, modifier: Modifier = Modifier) {
+    val c = LocalAppColors.current
     val (fg, bg) = when (status) {
         "completed" -> c.greenText to c.greenSoft
         "failed" -> c.redText to c.redSoft
         "in_progress", "pending" -> c.amberText to c.amberSoft
         else -> c.textSecondary to c.surfaceMuted
     }
-    AaPill(
+    AppPill(
         text = toolStatusLabel(status),
         container = bg,
         contentColor = fg,
@@ -792,7 +801,7 @@ internal fun AaToolStatusPill(status: String?, modifier: Modifier = Modifier) {
 }
 
 @Composable
-internal fun AaMetricChip(
+internal fun AppMetricChip(
     icon: ImageVector,
     text: String,
     contentColor: Color,
@@ -826,12 +835,12 @@ internal fun AaMetricChip(
 }
 
 @Composable
-internal fun AaSectionHeader(
+internal fun AppSectionHeader(
     title: String,
     modifier: Modifier = Modifier,
     trailing: String? = null,
 ) {
-    val c = LocalAaColors.current
+    val c = LocalAppColors.current
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -857,8 +866,8 @@ internal fun AaSectionHeader(
 }
 
 @Composable
-internal fun AaLoadingState(text: String, modifier: Modifier = Modifier) {
-    val c = LocalAaColors.current
+internal fun AppLoadingState(text: String, modifier: Modifier = Modifier) {
+    val c = LocalAppColors.current
     Column(
         modifier = modifier.padding(28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -878,15 +887,16 @@ internal fun AaLoadingState(text: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-internal fun AaEmptyState(
+internal fun AppEmptyState(
     icon: ImageVector,
     title: String,
     message: String,
     modifier: Modifier = Modifier,
     actionText: String? = null,
+    actionIcon: ImageVector = Icons.Rounded.Refresh,
     onAction: (() -> Unit)? = null,
 ) {
-    val c = LocalAaColors.current
+    val c = LocalAppColors.current
     Column(
         modifier = modifier
             .widthIn(max = 360.dp)
@@ -926,9 +936,9 @@ internal fun AaEmptyState(
         )
         if (actionText != null && onAction != null) {
             Spacer(Modifier.height(20.dp))
-            AaSoftButton(
+            AppSoftButton(
                 text = actionText,
-                icon = Icons.Rounded.Refresh,
+                icon = actionIcon,
                 onClick = onAction,
             )
         }
@@ -936,13 +946,14 @@ internal fun AaEmptyState(
 }
 
 @Composable
-internal fun AaErrorBanner(
+internal fun AppErrorBanner(
     message: String,
     modifier: Modifier = Modifier,
     onRetry: (() -> Unit)? = null,
     retryLabel: String = "重试",
+    onDismiss: (() -> Unit)? = null,
 ) {
-    val c = LocalAaColors.current
+    val c = LocalAppColors.current
     val shape = RoundedCornerShape(16.dp)
     Row(
         modifier = modifier
@@ -951,7 +962,7 @@ internal fun AaErrorBanner(
             .border(1.dp, c.red.copy(alpha = 0.28f), shape)
             .padding(
                 start = 12.dp,
-                end = if (onRetry != null) 6.dp else 12.dp,
+                end = if (onRetry != null || onDismiss != null) 6.dp else 12.dp,
                 top = 8.dp,
                 bottom = 8.dp,
             ),
@@ -984,17 +995,93 @@ internal fun AaErrorBanner(
                 )
             }
         }
+        if (onDismiss != null) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClick = onDismiss),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "关闭",
+                    tint = c.redText.copy(alpha = 0.8f),
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
     }
 }
 
 @Composable
-internal fun AaErrorState(
+internal fun AppChoiceChip(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val c = LocalAppColors.current
+    val shape = RoundedCornerShape(14.dp)
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(
+                when {
+                    selected -> c.accentSoft
+                    enabled -> c.surfaceMuted
+                    else -> c.surfaceMuted.copy(alpha = 0.5f)
+                },
+            )
+            .border(
+                width = 1.dp,
+                color = when {
+                    selected -> c.accent.copy(alpha = 0.55f)
+                    else -> c.border
+                },
+                shape = shape,
+            )
+            .clickable(enabled = enabled, role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = null,
+                    tint = c.accentText,
+                    modifier = Modifier.size(15.dp),
+                )
+            }
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = when {
+                    !enabled -> c.textTertiary
+                    selected -> c.accentText
+                    else -> c.textSecondary
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun AppErrorState(
     message: String,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val c = LocalAaColors.current
-    AaCard(
+    val c = LocalAppColors.current
+    AppCard(
         modifier = modifier
             .padding(24.dp)
             .widthIn(max = 360.dp),
@@ -1005,7 +1092,7 @@ internal fun AaErrorState(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            AaIconTile(
+            AppIconTile(
                 icon = Icons.Rounded.ErrorOutline,
                 tint = c.red,
                 container = c.redSoft,
@@ -1028,7 +1115,7 @@ internal fun AaErrorState(
                 lineHeight = 20.sp,
             )
             Spacer(Modifier.height(16.dp))
-            AaSoftButton(
+            AppSoftButton(
                 text = "重试",
                 icon = Icons.Rounded.Refresh,
                 onClick = onRetry,
@@ -1042,9 +1129,9 @@ internal fun AaErrorState(
 }
 
 @Composable
-internal fun AaNoticeBanner(notice: String?, onDismiss: () -> Unit) {
+internal fun AppNoticeBanner(notice: String?, onDismiss: () -> Unit) {
     if (notice == null) return
-    val c = LocalAaColors.current
+    val c = LocalAppColors.current
     val shape = RoundedCornerShape(16.dp)
     Row(
         modifier = Modifier
@@ -1100,8 +1187,25 @@ internal fun toolStatusLabel(status: String?): String = when (status) {
     else -> status?.takeIf { it.isNotBlank() } ?: ""
 }
 
-internal fun aaShortHost(raw: String): String {
+internal fun appShortHost(raw: String): String {
     val trimmed = raw.trim().trimEnd('/')
     val withoutScheme = trimmed.substringAfter("://", trimmed)
     return withoutScheme.substringBefore('/').ifBlank { trimmed }
+}
+
+internal fun appFormatTime(raw: String?): String {
+    if (raw.isNullOrBlank()) return "—"
+    return runCatching {
+        val instant = Instant.parse(raw)
+        val seconds = Duration.between(instant, Instant.now()).seconds
+        when {
+            seconds in 0..59 -> "刚刚"
+            seconds in 60..3_599 -> "${seconds / 60} 分钟前"
+            seconds in 3_600..86_399 -> "${seconds / 3_600} 小时前"
+            seconds in 86_400..2_591_999 -> "${seconds / 86_400} 天前"
+            else -> DateTimeFormatter.ofPattern("MM-dd HH:mm")
+                .withZone(ZoneId.systemDefault())
+                .format(instant)
+        }
+    }.getOrDefault(raw)
 }

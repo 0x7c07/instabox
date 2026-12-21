@@ -1,21 +1,38 @@
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+
 package sh.instabox.app.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -24,26 +41,51 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Category
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.CloudQueue
+import androidx.compose.material.icons.rounded.Computer
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Logout
+import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Smartphone
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -54,14 +96,24 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.delay
@@ -82,12 +134,15 @@ fun InstaboxApp(viewModel: InstaboxViewModel = viewModel()) {
         return
     }
 
-    stateHolder.SaveableStateProvider("main") {
-        InstaboxContent(
-            state = state,
-            viewModel = viewModel,
-            onOpenAgentsAnywhere = { showAgentsAnywhere = true },
-        )
+    Box(modifier = Modifier.fillMaxSize()) {
+        AppBackdrop()
+        stateHolder.SaveableStateProvider("main") {
+            InstaboxContent(
+                state = state,
+                viewModel = viewModel,
+                onOpenAgentsAnywhere = { showAgentsAnywhere = true },
+            )
+        }
     }
 }
 
@@ -168,98 +223,502 @@ private fun LoginScreen(
     onConnect: (String) -> Unit,
     onOpenAgentsAnywhere: () -> Unit,
 ) {
-    var apiKey by rememberSaveable { mutableStateOf("") }
+    val c = LocalAppColors.current
     val uriHandler = LocalUriHandler.current
+    var apiKey by rememberSaveable { mutableStateOf("") }
+    var showKey by rememberSaveable { mutableStateOf(false) }
 
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background,
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
+            .verticalScroll(rememberScrollState()),
     ) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(24.dp),
-            verticalArrangement = Arrangement.Center,
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 24.dp)
+                .padding(top = 34.dp, bottom = 30.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            AppBrandMark(size = 82.dp, icon = Icons.Rounded.CloudQueue)
+            Spacer(Modifier.height(20.dp))
             Text(
                 text = "InstaBox",
-                style = MaterialTheme.typography.displaySmall,
+                style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
+                color = c.textPrimary,
+                letterSpacing = (-0.6).sp,
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(7.dp))
             Text(
                 text = "每台云机器，一个独立的 Linux",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+                color = c.textSecondary,
             )
-            Spacer(Modifier.height(36.dp))
+            Spacer(Modifier.height(28.dp))
 
-            OutlinedTextField(
-                value = apiKey,
-                onValueChange = { apiKey = it },
-                label = { Text("API Key") },
-                placeholder = { Text("ibk_…") },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            AppCard(
                 modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(16.dp))
-
-            Button(
-                onClick = { onConnect(apiKey) },
-                enabled = !state.loading && apiKey.isNotBlank(),
-                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(28.dp),
+                padding = PaddingValues(20.dp),
             ) {
-                if (state.loading) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary,
-                    )
-                } else {
-                    Text("连接")
+                state.error?.let { message ->
+                    AppErrorBanner(message = message, modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(14.dp))
                 }
-            }
-
-            state.error?.let { message ->
-                Spacer(Modifier.height(12.dp))
+                AppTextField(
+                    value = apiKey,
+                    onValueChange = { apiKey = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = "API Key",
+                    placeholder = "ibk_…",
+                    enabled = !state.loading,
+                    leadingIcon = Icons.Rounded.Key,
+                    trailingIcon = {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .clickable(role = Role.Button) { showKey = !showKey },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = if (showKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                contentDescription = if (showKey) "隐藏 API Key" else "显示 API Key",
+                                tint = c.textTertiary,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
+                    },
+                    visualTransformation = if (showKey) {
+                        androidx.compose.ui.text.input.VisualTransformation.None
+                    } else {
+                        PasswordVisualTransformation()
+                    },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        imeAction = ImeAction.Done,
+                    ),
+                )
+                Spacer(Modifier.height(14.dp))
+                AppGradientButton(
+                    text = if (state.loading) "正在连接…" else "连接 InstaBox",
+                    icon = Icons.Rounded.ArrowForward,
+                    loading = state.loading,
+                    enabled = !state.loading && apiKey.isNotBlank(),
+                    onClick = { onConnect(apiKey) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(16.dp))
+                HorizontalDivider(color = c.border)
+                Spacer(Modifier.height(14.dp))
+                AppSoftButton(
+                    text = "获取 API Key",
+                    icon = Icons.Rounded.OpenInNew,
+                    onClick = {
+                        runCatching {
+                            uriHandler.openUri("https://dashboard.instabox.sh/dashboard/api-keys")
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    height = 46.dp,
+                    containerColor = c.surfaceMuted,
+                    contentColor = c.textSecondary,
+                    borderColor = c.border,
+                )
+                Spacer(Modifier.height(9.dp))
                 Text(
-                    text = message,
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall,
+                    text = "建议授予 machines、images 读写权限",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.textTertiary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
 
-            Spacer(Modifier.height(16.dp))
-            TextButton(
-                onClick = {
-                    uriHandler.openUri("https://dashboard.instabox.sh/dashboard/api-keys")
-                },
+            Spacer(Modifier.height(14.dp))
+            AppCard(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(22.dp),
+                padding = PaddingValues(14.dp),
+                onClick = onOpenAgentsAnywhere,
             ) {
-                Text("获取 API Key")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    AppBrandMark(size = 46.dp, icon = Icons.Rounded.AutoAwesome, shadowElevation = 8.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = "Agents Anywhere",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = c.textPrimary,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "远程管理 AI Agent 会话 · 原生客户端",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = c.textSecondary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = null,
+                        tint = c.textTertiary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
+
+            Spacer(Modifier.height(20.dp))
+            Row(
+                modifier = Modifier.padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Lock,
+                    contentDescription = null,
+                    tint = c.textTertiary,
+                    modifier = Modifier.size(14.dp),
+                )
+                Text(
+                    text = "API Key 由 Android Keystore 加密保存在本机",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.textTertiary,
+                    textAlign = TextAlign.Center,
+                    lineHeight = 16.sp,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun InstaHomeTopBar(
+    login: String,
+    refreshing: Boolean,
+    refreshEnabled: Boolean,
+    onRefresh: () -> Unit,
+    onLogout: () -> Unit,
+    logoutEnabled: Boolean,
+) {
+    val c = LocalAppColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AppBrandMark(size = 42.dp, icon = Icons.Rounded.CloudQueue, shadowElevation = 8.dp)
+        Spacer(Modifier.width(10.dp))
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 4.dp),
+        ) {
             Text(
-                text = "建议授予 machines、images 读写权限",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = "InstaBox",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = c.textPrimary,
+                letterSpacing = (-0.3).sp,
+                maxLines = 1,
             )
-            Spacer(Modifier.height(8.dp))
-            TextButton(onClick = onOpenAgentsAnywhere) {
-                Text("Agents Anywhere")
+            Spacer(Modifier.height(2.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(c.green),
+                )
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = if (login.isNotBlank()) "@$login · 云 Linux 工作台" else "云 Linux 工作台",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = c.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
-            Text(
-                text = "远程管理 AI Agent 会话（原生客户端，支持配对、对话与审批）",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+        }
+        AppIconActionButton(
+            icon = Icons.Rounded.Refresh,
+            contentDescription = "刷新",
+            onClick = onRefresh,
+            enabled = refreshEnabled,
+            loading = refreshing,
+        )
+        Spacer(Modifier.width(8.dp))
+        AppIconActionButton(
+            icon = Icons.Rounded.Logout,
+            contentDescription = "退出登录",
+            onClick = onLogout,
+            enabled = logoutEnabled,
+            tint = c.textSecondary,
+        )
+    }
+}
+
+@Composable
+private fun InstaStatusBanners(
+    state: UiState,
+    onRetry: (() -> Unit)?,
+    onDismissError: () -> Unit,
+    onDismissNotice: () -> Unit,
+) {
+    val c = LocalAppColors.current
+    if (state.operation == null && state.error == null && state.notice == null) return
+    Column(modifier = Modifier.fillMaxWidth()) {
+        state.operation?.let { operation ->
+            val shape = RoundedCornerShape(14.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .clip(shape)
+                    .background(c.accentSoft)
+                    .border(1.dp, c.accent.copy(alpha = 0.22f), shape)
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                androidx.compose.material3.CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp,
+                    color = c.accent,
+                )
+                Spacer(Modifier.width(9.dp))
+                Text(
+                    text = operation,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.accentText,
+                )
+            }
+        }
+        state.error?.let { message ->
+            AppErrorBanner(
+                message = message,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                onRetry = onRetry,
+                onDismiss = onDismissError,
+            )
+        }
+        AppNoticeBanner(state.notice, onDismissNotice)
+    }
+}
+
+@Composable
+private fun InstaBottomNav(
+    selectedTab: Int,
+    machineCount: Int,
+    snapshotCount: Int,
+    onSelectTab: (Int) -> Unit,
+    onOpenAgentsAnywhere: () -> Unit,
+) {
+    val c = LocalAppColors.current
+    val shape = RoundedCornerShape(24.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 10.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(c.surfaceElevated.copy(alpha = if (c.dark) 0.92f else 1f))
+                .border(1.dp, Brush.verticalGradient(listOf(c.borderStrong, c.border)), shape)
+                .padding(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            InstaNavItem(
+                icon = Icons.Rounded.Dns,
+                label = "机器",
+                badge = machineCount,
+                selected = selectedTab == 0,
+                onClick = { onSelectTab(0) },
+                modifier = Modifier.weight(1f),
+            )
+            InstaNavItem(
+                icon = Icons.Rounded.PhotoCamera,
+                label = "快照",
+                badge = snapshotCount,
+                selected = selectedTab == 1,
+                onClick = { onSelectTab(1) },
+                modifier = Modifier.weight(1f),
+            )
+            InstaNavItem(
+                icon = Icons.Rounded.AutoAwesome,
+                label = "Agents Anywhere",
+                badge = null,
+                selected = false,
+                accent = true,
+                onClick = onOpenAgentsAnywhere,
+                modifier = Modifier.weight(1f),
             )
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun InstaNavItem(
+    icon: ImageVector,
+    label: String,
+    badge: Int?,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    accent: Boolean = false,
+) {
+    val c = LocalAppColors.current
+    val fg = when {
+        selected || accent -> c.accentText
+        else -> c.textSecondary
+    }
+    val shape = RoundedCornerShape(18.dp)
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(if (selected) c.accentSoft else Color.Transparent)
+            .clickable(role = Role.Tab, onClick = onClick)
+            .padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = fg,
+                modifier = Modifier.size(20.dp),
+            )
+            if (badge != null && badge > 0) {
+                Text(
+                    text = if (badge > 99) "99+" else "$badge",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = fg,
+                )
+            }
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (selected || accent) FontWeight.SemiBold else FontWeight.Medium,
+            color = fg,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+private data class HeroMetric(
+    val value: String,
+    val label: String,
+    val color: Color? = null,
+)
+
+@Composable
+private fun InstaOverviewHero(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    stats: List<HeroMetric>,
+) {
+    val c = LocalAppColors.current
+    val shape = RoundedCornerShape(26.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(
+                Brush.linearGradient(
+                    listOf(c.heroStart, c.heroEnd, c.accent.copy(alpha = if (c.dark) 0.16f else 0.10f)),
+                ),
+            )
+            .border(
+                width = 1.dp,
+                brush = Brush.verticalGradient(
+                    listOf(
+                        c.accent.copy(alpha = if (c.dark) 0.34f else 0.24f),
+                        c.border,
+                    ),
+                ),
+                shape = shape,
+            )
+            .padding(18.dp),
+    ) {
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                AppBrandMark(size = 50.dp, icon = icon, shadowElevation = 10.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = c.textPrimary,
+                    )
+                    if (subtitle.isNotBlank()) {
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = c.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                stats.forEach { metric ->
+                    val cellShape = RoundedCornerShape(16.dp)
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(cellShape)
+                            .background(c.surfaceElevated.copy(alpha = if (c.dark) 0.46f else 0.74f))
+                            .border(1.dp, c.border, cellShape)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                    ) {
+                        Text(
+                            text = metric.value,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = metric.color ?: c.textPrimary,
+                            maxLines = 1,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = metric.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = c.textSecondary,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun HomeScreen(
     state: UiState,
@@ -274,6 +733,7 @@ private fun HomeScreen(
     onDismissError: () -> Unit,
     onDismissNotice: () -> Unit,
 ) {
+    val c = LocalAppColors.current
     var tab by rememberSaveable { mutableStateOf(0) }
     var showCreate by remember { mutableStateOf(false) }
     var createFromSnapshot by remember { mutableStateOf<Snapshot?>(null) }
@@ -282,122 +742,90 @@ private fun HomeScreen(
     val mutationBusy = state.operation != null || state.detailBusy != null
     val busy = state.refreshing || mutationBusy
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("InstaBox", fontWeight = FontWeight.SemiBold)
-                        state.me?.login?.takeIf { it.isNotBlank() }?.let {
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = "@$it",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+    val machines = state.machines
+    val snapshots = state.snapshots
+    val runningCount = machines.count { it.state == "running" }
+    val suspendedCount = machines.count { it.state == "suspended" }
+    val readySnapshots = snapshots.count { it.status == "ready" }
+    val pendingSnapshots = snapshots.count { it.status == "pending" }
+    val me = state.me
+    val login = me?.login.orEmpty()
+    val workspaceSubtitle = listOfNotNull(
+        me?.name?.takeIf { it.isNotBlank() },
+        login.takeIf { it.isNotBlank() }?.let { "@$it" },
+        me?.orgId?.takeIf { it.isNotBlank() }?.let { "Org $it" },
+    ).distinct().joinToString(" · ").ifBlank { "每台云机器，一个独立的 Linux" }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        InstaHomeTopBar(
+            login = login,
+            refreshing = state.refreshing,
+            refreshEnabled = !busy,
+            onRefresh = onRefresh,
+            onLogout = onLogout,
+            logoutEnabled = !mutationBusy,
+        )
+        InstaStatusBanners(
+            state = state,
+            onRetry = onRefresh,
+            onDismissError = onDismissError,
+            onDismissNotice = onDismissNotice,
+        )
+
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+        ) {
+            when {
+                (state.loading || state.refreshing) && machines.isEmpty() && snapshots.isEmpty() -> {
+                    AppLoadingState(
+                        text = "正在同步工作区…",
+                        modifier = Modifier.align(Alignment.Center),
+                    )
+                }
+                tab == 0 -> {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 112.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        item(key = "hero") {
+                            InstaOverviewHero(
+                                icon = Icons.Rounded.CloudQueue,
+                                title = "云 Linux 工作区",
+                                subtitle = workspaceSubtitle,
+                                stats = listOf(
+                                    HeroMetric("$runningCount", "运行中", c.greenText),
+                                    HeroMetric("$suspendedCount", "已暂停", c.amberText),
+                                    HeroMetric("${machines.size}", "全部机器"),
+                                ),
                             )
                         }
-                    }
-                },
-                actions = {
-                    TextButton(
-                        onClick = onRefresh,
-                        enabled = !busy,
-                    ) {
-                        Text(if (state.refreshing) "刷新中…" else "刷新")
-                    }
-                    TextButton(onClick = onLogout, enabled = !mutationBusy) {
-                        Text("退出")
-                    }
-                },
-            )
-        },
-        floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = {
-                    createFromSnapshot = null
-                    showCreate = true
-                },
-            ) {
-                Text("新建机器")
-            }
-        },
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .padding(padding)
-                .fillMaxSize(),
-        ) {
-            TabRow(selectedTabIndex = tab) {
-                Tab(
-                    selected = tab == 0,
-                    onClick = { tab = 0 },
-                    text = { Text("机器 (${state.machines.size})") },
-                )
-                Tab(
-                    selected = tab == 1,
-                    onClick = { tab = 1 },
-                    text = { Text("快照 (${state.snapshots.size})") },
-                )
-                Tab(
-                    selected = false,
-                    onClick = onOpenAgentsAnywhere,
-                    text = {
-                        Text(
-                            text = "Agents Anywhere",
-                            style = MaterialTheme.typography.labelSmall,
-                            maxLines = 1,
-                        )
-                    },
-                )
-            }
-
-            StatusBanners(
-                state = state,
-                onDismissError = onDismissError,
-                onDismissNotice = onDismissNotice,
-            )
-
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-            ) {
-                when {
-                    (state.loading || state.refreshing) && state.machines.isEmpty() -> {
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            CircularProgressIndicator()
+                        item(key = "section") {
+                            AppSectionHeader(
+                                title = "我的机器",
+                                trailing = "共 ${machines.size} 台",
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
                         }
-                    }
-
-                    tab == 0 && state.machines.isEmpty() -> {
-                        EmptyState(
-                            title = "还没有机器",
-                            subtitle = "点击右下角创建第一台",
-                        )
-                    }
-
-                    tab == 1 && state.snapshots.isEmpty() -> {
-                        EmptyState(
-                            title = "还没有快照",
-                            subtitle = "在机器详情页保存快照",
-                        )
-                    }
-
-                    tab == 0 -> {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(
-                                start = 16.dp,
-                                top = 12.dp,
-                                end = 16.dp,
-                                bottom = 96.dp,
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            items(state.machines, key = { it.id }) { machine ->
+                        if (machines.isEmpty()) {
+                            item(key = "empty") {
+                                AppEmptyState(
+                                    icon = Icons.Rounded.Dns,
+                                    title = "还没有机器",
+                                    message = "点击右下角「新建机器」，创建第一台云 Linux。",
+                                    actionText = "新建机器",
+                                    actionIcon = Icons.Rounded.Add,
+                                    onAction = {
+                                        createFromSnapshot = null
+                                        showCreate = true
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        } else {
+                            items(machines, key = { it.id }) { machine ->
                                 MachineCard(
                                     machine = machine,
                                     busy = busy,
@@ -408,19 +836,47 @@ private fun HomeScreen(
                             }
                         }
                     }
-
-                    else -> {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(
-                                start = 16.dp,
-                                top = 12.dp,
-                                end = 16.dp,
-                                bottom = 96.dp,
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            items(state.snapshots, key = { it.id }) { snapshot ->
+                }
+                else -> {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 112.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        item(key = "hero") {
+                            InstaOverviewHero(
+                                icon = Icons.Rounded.PhotoCamera,
+                                title = "快照库",
+                                subtitle = "保存系统盘与 /data 的磁盘镜像",
+                                stats = listOf(
+                                    HeroMetric("${snapshots.size}", "全部快照"),
+                                    HeroMetric("$readySnapshots", "可用", c.greenText),
+                                    HeroMetric(
+                                        value = "$pendingSnapshots",
+                                        label = "生成中",
+                                        color = if (pendingSnapshots > 0) c.amberText else null,
+                                    ),
+                                ),
+                            )
+                        }
+                        item(key = "section") {
+                            AppSectionHeader(
+                                title = "快照",
+                                trailing = "共 ${snapshots.size} 个",
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
+                        }
+                        if (snapshots.isEmpty()) {
+                            item(key = "empty") {
+                                AppEmptyState(
+                                    icon = Icons.Rounded.PhotoCamera,
+                                    title = "还没有快照",
+                                    message = "进入机器详情页，即可保存系统盘与 /data 快照。",
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        } else {
+                            items(snapshots, key = { it.id }) { snapshot ->
                                 SnapshotCard(
                                     snapshot = snapshot,
                                     busy = busy,
@@ -435,7 +891,28 @@ private fun HomeScreen(
                     }
                 }
             }
+
+            AppGradientButton(
+                text = "新建机器",
+                icon = Icons.Rounded.Add,
+                onClick = {
+                    createFromSnapshot = null
+                    showCreate = true
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 16.dp, bottom = 16.dp),
+                height = 48.dp,
+            )
         }
+
+        InstaBottomNav(
+            selectedTab = tab,
+            machineCount = machines.size,
+            snapshotCount = snapshots.size,
+            onSelectTab = { tab = it },
+            onOpenAgentsAnywhere = onOpenAgentsAnywhere,
+        )
     }
 
     if (showCreate) {
@@ -482,7 +959,417 @@ private fun HomeScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MachineStatePill(machine: Machine) {
+    val c = LocalAppColors.current
+    val ready = machine.runtime?.ready == true
+    val (label, fg, bg) = when (machine.state) {
+        "running" -> if (ready) {
+            Triple("运行中", c.greenText, c.greenSoft)
+        } else {
+            Triple("启动中", c.accentText, c.accentSoft)
+        }
+        "suspended" -> Triple("已暂停", c.amberText, c.amberSoft)
+        "stopped" -> Triple("已停止", c.textSecondary, c.surfaceMuted)
+        "error" -> Triple("错误", c.redText, c.redSoft)
+        "creating" -> Triple("创建中", c.accentText, c.accentSoft)
+        "starting" -> Triple("启动中", c.accentText, c.accentSoft)
+        "stopping" -> Triple("停止中", c.accentText, c.accentSoft)
+        "suspending" -> Triple("暂停中", c.accentText, c.accentSoft)
+        "resuming" -> Triple("恢复中", c.accentText, c.accentSoft)
+        "deleting" -> Triple("删除中", c.redText, c.redSoft)
+        else -> Triple(machine.state.ifBlank { "未知" }, c.textSecondary, c.surfaceMuted)
+    }
+    AppPill(text = label, container = bg, contentColor = fg, dotColor = fg)
+}
+
+@Composable
+private fun SnapshotStatusPill(status: String) {
+    val c = LocalAppColors.current
+    when (status) {
+        "ready" -> AppPill("可用", c.greenSoft, c.greenText, dotColor = c.green)
+        "pending" -> AppPill("生成中", c.amberSoft, c.amberText, dotColor = c.amber)
+        "failed" -> AppPill("失败", c.redSoft, c.redText, dotColor = c.red)
+        else -> AppPill(status.ifBlank { "未知" }, c.surfaceMuted, c.textSecondary)
+    }
+}
+
+private fun machineIcon(templateId: String?): ImageVector {
+    val id = templateId.orEmpty().lowercase()
+    return if (id.contains("android") || id.contains("ios")) {
+        Icons.Rounded.Smartphone
+    } else {
+        Icons.Rounded.Computer
+    }
+}
+
+private fun desiredStateLabel(raw: String): String = when (raw) {
+    "running" -> "运行"
+    "stopped" -> "停止"
+    "suspended" -> "暂停"
+    else -> raw
+}
+
+@Composable
+private fun MachineCard(
+    machine: Machine,
+    busy: Boolean,
+    onOpen: () -> Unit,
+    onAction: (Machine, String) -> Unit,
+    onDelete: () -> Unit,
+) {
+    val c = LocalAppColors.current
+    val running = machine.state == "running"
+    AppCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        padding = PaddingValues(15.dp),
+        onClick = onOpen,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            AppIconTile(
+                icon = machineIcon(machine.template?.id),
+                tint = if (running) c.accent else c.textSecondary,
+                container = if (running) c.accentSoft else c.surfaceMuted,
+                size = 48.dp,
+                corner = 16.dp,
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = machine.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = c.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    MachineStatePill(machine)
+                }
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = machine.id,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = c.textTertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Spacer(Modifier.height(11.dp))
+        val meta = buildList {
+            machine.template?.let {
+                add(Icons.Rounded.Category to "模板 ${it.id}")
+            }
+            machine.spec?.let {
+                add(Icons.Rounded.Memory to specLabel(it))
+            }
+            machine.storage?.let {
+                add(Icons.Rounded.Storage to "${it.sizeGiB} GiB · ${it.mountPath}")
+            }
+        }
+        if (meta.isNotEmpty()) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                meta.forEach { (icon, text) ->
+                    AppPill(
+                        text = text,
+                        container = c.surfaceMuted,
+                        contentColor = c.textSecondary,
+                        icon = icon,
+                    )
+                }
+            }
+        }
+        machine.lastError?.let { error ->
+            Spacer(Modifier.height(10.dp))
+            AppErrorBanner(
+                message = "${error.code}: ${error.message}",
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (machine.isTransitional) {
+            Spacer(Modifier.height(10.dp))
+            LinearProgressIndicator(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .clip(CircleShape),
+                color = c.accent,
+                trackColor = c.surfaceMuted,
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "查看详情",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = c.accentText,
+                modifier = Modifier.weight(1f),
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MachineQuickActions(
+                    machine = machine,
+                    busy = busy,
+                    onAction = onAction,
+                    onDelete = onDelete,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MachineQuickActions(
+    machine: Machine,
+    busy: Boolean,
+    onAction: (Machine, String) -> Unit,
+    onDelete: () -> Unit,
+) {
+    val c = LocalAppColors.current
+    when (machine.state) {
+        "running" -> {
+            AppSoftButton(
+                text = "暂停",
+                icon = Icons.Rounded.Pause,
+                onClick = { onAction(machine, "suspend") },
+                enabled = !busy,
+                height = 38.dp,
+                containerColor = c.amberSoft,
+                contentColor = c.amberText,
+                borderColor = c.amber.copy(alpha = 0.25f),
+            )
+            AppSoftButton(
+                text = "停止",
+                icon = Icons.Rounded.Stop,
+                onClick = { onAction(machine, "stop") },
+                enabled = !busy,
+                height = 38.dp,
+                containerColor = c.surfaceMuted,
+                contentColor = c.textSecondary,
+                borderColor = c.border,
+            )
+        }
+        "suspended" -> {
+            AppSoftButton(
+                text = "恢复",
+                icon = Icons.Rounded.PlayArrow,
+                onClick = { onAction(machine, "resume") },
+                enabled = !busy,
+                height = 38.dp,
+            )
+            AppSoftButton(
+                text = "删除",
+                icon = Icons.Rounded.Delete,
+                onClick = onDelete,
+                enabled = !busy,
+                height = 38.dp,
+                containerColor = c.redSoft,
+                contentColor = c.redText,
+                borderColor = c.red.copy(alpha = 0.24f),
+            )
+        }
+        "stopped", "error" -> {
+            AppSoftButton(
+                text = "启动",
+                icon = Icons.Rounded.PlayArrow,
+                onClick = { onAction(machine, "start") },
+                enabled = !busy,
+                height = 38.dp,
+            )
+            AppSoftButton(
+                text = "删除",
+                icon = Icons.Rounded.Delete,
+                onClick = onDelete,
+                enabled = !busy,
+                height = 38.dp,
+                containerColor = c.redSoft,
+                contentColor = c.redText,
+                borderColor = c.red.copy(alpha = 0.24f),
+            )
+        }
+        else -> {
+            AppSoftButton(
+                text = "删除",
+                icon = Icons.Rounded.Delete,
+                onClick = onDelete,
+                enabled = !busy && !machine.isTransitional,
+                height = 38.dp,
+                containerColor = c.redSoft,
+                contentColor = c.redText,
+                borderColor = c.red.copy(alpha = 0.24f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SnapshotCard(
+    snapshot: Snapshot,
+    busy: Boolean,
+    onCreate: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val c = LocalAppColors.current
+    val ready = snapshot.status == "ready"
+    val failed = snapshot.status == "failed"
+    val pending = snapshot.status == "pending"
+    val tint = when {
+        failed -> c.red
+        pending -> c.amber
+        else -> c.accent
+    }
+    val container = when {
+        failed -> c.redSoft
+        pending -> c.amberSoft
+        else -> c.accentSoft
+    }
+    AppCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        padding = PaddingValues(15.dp),
+    ) {
+        Row(verticalAlignment = Alignment.Top) {
+            AppIconTile(
+                icon = Icons.Rounded.PhotoCamera,
+                tint = tint,
+                container = container,
+                size = 48.dp,
+                corner = 16.dp,
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = snapshot.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = c.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    SnapshotStatusPill(snapshot.status)
+                }
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = snapshot.id,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = c.textTertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                snapshot.description?.takeIf { it.isNotBlank() }?.let {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.textSecondary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = Icons.Rounded.Computer,
+                contentDescription = null,
+                tint = c.textTertiary,
+                modifier = Modifier.size(14.dp),
+            )
+            Spacer(Modifier.width(5.dp))
+            Text(
+                text = "来源 ${snapshot.sourceMachineId}",
+                style = MaterialTheme.typography.labelSmall,
+                color = c.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        val metrics = buildList {
+            snapshot.dataSizeBytes?.let { add("数据 ${bytesToGiB(it)} GiB") }
+            snapshot.rootSizeBytes?.let { add("系统 ${bytesToGiB(it)} GiB") }
+            snapshot.createdAt?.let { add(appFormatTime(it)) }
+        }
+        if (metrics.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                metrics.forEach { text ->
+                    AppPill(
+                        text = text,
+                        container = c.surfaceMuted,
+                        contentColor = c.textSecondary,
+                    )
+                }
+            }
+        }
+        snapshot.error?.let {
+            Spacer(Modifier.height(10.dp))
+            AppErrorBanner(message = it, modifier = Modifier.fillMaxWidth())
+        }
+        if (pending) {
+            Spacer(Modifier.height(10.dp))
+            LinearProgressIndicator(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .clip(CircleShape),
+                color = c.amber,
+                trackColor = c.surfaceMuted,
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AppSoftButton(
+                text = "用此快照新建",
+                icon = Icons.Rounded.Add,
+                onClick = onCreate,
+                enabled = !busy && ready,
+                modifier = Modifier.weight(1f),
+                height = 42.dp,
+                containerColor = c.accentSoft,
+                contentColor = c.accentText,
+                borderColor = c.accent.copy(alpha = 0.26f),
+            )
+            AppSoftButton(
+                text = "删除",
+                icon = Icons.Rounded.Delete,
+                onClick = onDelete,
+                enabled = !busy,
+                height = 42.dp,
+                containerColor = c.redSoft,
+                contentColor = c.redText,
+                borderColor = c.red.copy(alpha = 0.24f),
+            )
+        }
+    }
+}
+
 @Composable
 private fun MachineDetailScreen(
     state: UiState,
@@ -502,115 +1389,108 @@ private fun MachineDetailScreen(
     onDismissError: () -> Unit,
     onDismissNotice: () -> Unit,
 ) {
+    val c = LocalAppColors.current
     var showPublish by remember { mutableStateOf(false) }
     var showSaveSnapshot by remember { mutableStateOf(false) }
     var showRestore by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf(false) }
     val busy = state.refreshing || state.operation != null || state.detailBusy != null
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                navigationIcon = {
-                    TextButton(onClick = onBack) { Text("返回") }
-                },
-                title = {
-                    Column {
-                        Text(machine.name, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            text = machine.id,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontFamily = FontFamily.Monospace,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                },
-                actions = {
-                    TextButton(
-                        onClick = onRefresh,
-                        enabled = !busy,
-                    ) {
-                        Text(if (state.refreshing) "刷新中…" else "刷新")
-                    }
-                },
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .navigationBarsPadding(),
+    ) {
+        AppTopBar(
+            title = machine.name,
+            subtitle = "云机器 · ${machine.id}",
+            onBack = onBack,
+            actions = {
+                AppIconActionButton(
+                    icon = Icons.Rounded.Refresh,
+                    contentDescription = "刷新",
+                    onClick = onRefresh,
+                    enabled = !busy,
+                    loading = state.refreshing,
+                )
+            },
+        )
+        InstaStatusBanners(
+            state = state,
+            onRetry = onRefresh,
+            onDismissError = onDismissError,
+            onDismissNotice = onDismissNotice,
+        )
+        if (state.detailLoading) {
+            LinearProgressIndicator(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.dp),
+                color = c.accent,
+                trackColor = Color.Transparent,
             )
-        },
-    ) { padding ->
-        Column(
+        }
+        LazyColumn(
             modifier = Modifier
-                .padding(padding)
-                .fillMaxSize(),
+                .weight(1f)
+                .fillMaxWidth(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            StatusBanners(
-                state = state,
-                onDismissError = onDismissError,
-                onDismissNotice = onDismissNotice,
-            )
-
-            if (state.detailLoading) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            item(key = "overview") { OverviewCard(machine) }
+            item(key = "lifecycle") {
+                LifecycleCard(
+                    machine = machine,
+                    busy = busy,
+                    onAction = onAction,
+                    onDelete = { pendingDelete = true },
+                )
             }
-
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                item(key = "overview") { OverviewCard(machine) }
-                item(key = "lifecycle") {
-                    LifecycleCard(
-                        machine = machine,
-                        busy = busy,
-                        onAction = onAction,
-                        onDelete = { pendingDelete = true },
-                    )
-                }
-                item(key = "command") {
-                    CommandCard(
-                        machine = machine,
-                        exec = state.exec,
-                        busy = busy,
-                        onRun = onRun,
-                    )
-                }
-                item(key = "desktop") {
-                    DesktopCard(
-                        machine = machine,
-                        desktop = state.desktop,
-                        linkUrl = state.desktopLink?.url,
-                        linkExpiresAt = state.desktopLink?.expiresAt,
-                        busy = busy,
-                        onAction = onDesktop,
-                        onLink = onDesktopLink,
-                    )
-                }
-                item(key = "ports") {
-                    PortsCard(
-                        ports = state.ports,
-                        enabled = state.portsEnabled,
-                        lastPort = state.lastPort,
-                        busy = busy,
-                        onPublish = { showPublish = true },
-                        onUnpublish = onUnpublishPort,
-                    )
-                }
-                item(key = "ssh") {
-                    SshCard(
-                        machine = machine,
-                        token = state.sshToken,
-                        busy = busy,
-                        onIssue = onSshToken,
-                    )
-                }
-                item(key = "snapshots") {
-                    SnapshotActionsCard(
-                        machine = machine,
-                        snapshots = state.snapshots,
-                        busy = busy,
-                        onSave = { showSaveSnapshot = true },
-                        onRestore = { showRestore = true },
-                    )
-                }
+            item(key = "command") {
+                CommandCard(
+                    machine = machine,
+                    exec = state.exec,
+                    busy = busy,
+                    onRun = onRun,
+                )
+            }
+            item(key = "desktop") {
+                DesktopCard(
+                    machine = machine,
+                    desktop = state.desktop,
+                    linkUrl = state.desktopLink?.url,
+                    linkExpiresAt = state.desktopLink?.expiresAt,
+                    busy = busy,
+                    onAction = onDesktop,
+                    onLink = onDesktopLink,
+                )
+            }
+            item(key = "ports") {
+                PortsCard(
+                    ports = state.ports,
+                    enabled = state.portsEnabled,
+                    lastPort = state.lastPort,
+                    busy = busy,
+                    onPublish = { showPublish = true },
+                    onUnpublish = onUnpublishPort,
+                )
+            }
+            item(key = "ssh") {
+                SshCard(
+                    machine = machine,
+                    token = state.sshToken,
+                    busy = busy,
+                    onIssue = onSshToken,
+                )
+            }
+            item(key = "snapshots") {
+                SnapshotActionsCard(
+                    machine = machine,
+                    snapshots = state.snapshots,
+                    busy = busy,
+                    onSave = { showSaveSnapshot = true },
+                    onRestore = { showRestore = true },
+                )
             }
         }
     }
@@ -664,351 +1544,160 @@ private fun MachineDetailScreen(
 }
 
 @Composable
-private fun StatusBanners(
-    state: UiState,
-    onDismissError: () -> Unit,
-    onDismissNotice: () -> Unit,
+private fun InstaSectionCard(
+    title: String,
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    content: @Composable ColumnScope.() -> Unit,
 ) {
-    state.operation?.let { operation ->
-        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-        Text(
-            text = operation,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-
-    state.error?.let { message ->
-        MessageBanner(
-            message = message,
-            container = MaterialTheme.colorScheme.errorContainer,
-            content = MaterialTheme.colorScheme.onErrorContainer,
-            onDismiss = onDismissError,
-        )
-    }
-
-    state.notice?.let { message ->
-        MessageBanner(
-            message = message,
-            container = MaterialTheme.colorScheme.secondaryContainer,
-            content = MaterialTheme.colorScheme.onSecondaryContainer,
-            onDismiss = onDismissNotice,
-        )
-    }
-}
-
-@Composable
-private fun MessageBanner(
-    message: String,
-    container: androidx.compose.ui.graphics.Color,
-    content: androidx.compose.ui.graphics.Color,
-    onDismiss: () -> Unit,
-) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        color = container,
+    val c = LocalAppColors.current
+    AppCard(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        padding = PaddingValues(16.dp),
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = message,
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.bodySmall,
-                color = content,
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            AppIconTile(
+                icon = icon,
+                tint = c.accent,
+                container = c.accentSoft,
+                size = 36.dp,
+                corner = 12.dp,
             )
-            TextButton(onClick = onDismiss) {
-                Text("关闭", color = content)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = c.textPrimary,
+                )
+                if (!subtitle.isNullOrBlank()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = c.textTertiary,
+                    )
+                }
             }
         }
-    }
-}
-
-@Composable
-private fun EmptyState(title: String, subtitle: String) {
-    Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
-private fun MachineCard(
-    machine: Machine,
-    busy: Boolean,
-    onOpen: () -> Unit,
-    onAction: (Machine, String) -> Unit,
-    onDelete: () -> Unit,
-) {
-    ElevatedCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onOpen),
-    ) {
+        Spacer(Modifier.height(12.dp))
         Column(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = machine.name,
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    Text(
-                        text = machine.id,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                StateBadge(machine.state, machine.runtime?.ready == true)
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                machine.template?.let { template ->
-                    Text(
-                        text = "模板 ${template.id}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                machine.spec?.let { spec ->
-                    Text(
-                        text = specLabel(spec),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                machine.storage?.let { storage ->
-                    Text(
-                        text = "存储 ${storage.sizeGiB} GiB · ${storage.mountPath}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                machine.lastError?.let { error ->
-                    Text(
-                        text = "${error.code}: ${error.message}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-            }
-
-            if (machine.isTransitional) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "查看详情 ›",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.weight(1f),
-                )
-                machineQuickActions(
-                    machine = machine,
-                    busy = busy,
-                    onAction = onAction,
-                    onDelete = onDelete,
-                )
-            }
-        }
+            content = content,
+        )
     }
 }
 
 @Composable
-private fun machineQuickActions(
-    machine: Machine,
-    busy: Boolean,
-    onAction: (Machine, String) -> Unit,
-    onDelete: () -> Unit,
+private fun InfoCell(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
 ) {
-    when (machine.state) {
-        "running" -> {
-            TextButton(
-                onClick = { onAction(machine, "suspend") },
-                enabled = !busy,
-            ) {
-                Text("暂停")
-            }
-            TextButton(
-                onClick = { onAction(machine, "stop") },
-                enabled = !busy,
-            ) {
-                Text("停止")
-            }
-        }
-
-        "suspended" -> {
-            TextButton(
-                onClick = { onAction(machine, "resume") },
-                enabled = !busy,
-            ) {
-                Text("恢复")
-            }
-            TextButton(onClick = onDelete, enabled = !busy) {
-                Text("删除", color = MaterialTheme.colorScheme.error)
-            }
-        }
-
-        "stopped", "error" -> {
-            TextButton(
-                onClick = { onAction(machine, "start") },
-                enabled = !busy,
-            ) {
-                Text("启动")
-            }
-            TextButton(onClick = onDelete, enabled = !busy) {
-                Text("删除", color = MaterialTheme.colorScheme.error)
-            }
-        }
-
-        else -> {
-            TextButton(
-                onClick = onDelete,
-                enabled = !busy && !machine.isTransitional,
-            ) {
-                Text("删除", color = MaterialTheme.colorScheme.error)
-            }
-        }
-    }
-}
-
-@Composable
-private fun SnapshotCard(
-    snapshot: Snapshot,
-    busy: Boolean,
-    onCreate: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = snapshot.name,
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    Text(
-                        text = snapshot.id,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                SnapshotBadge(snapshot.status)
-            }
-
-            snapshot.description?.takeIf { it.isNotBlank() }?.let {
-                Text(text = it, style = MaterialTheme.typography.bodySmall)
-            }
-
-            Text(
-                text = buildString {
-                    append("来源 ${snapshot.sourceMachineId}")
-                    snapshot.dataSizeBytes?.let { append(" · 数据 ${bytesToGiB(it)} GiB") }
-                    snapshot.rootSizeBytes?.let { append(" · 系统 ${bytesToGiB(it)} GiB") }
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            snapshot.createdAt?.let {
-                Text(
-                    text = it,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            snapshot.error?.let {
-                Text(
-                    text = it,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-
-            if (snapshot.status == "pending") {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = onCreate,
-                    enabled = !busy && snapshot.status == "ready",
-                ) {
-                    Text("用此快照新建")
-                }
-                OutlinedButton(onClick = onDelete, enabled = !busy) {
-                    Text("删除")
-                }
-            }
-        }
+    val c = LocalAppColors.current
+    val shape = RoundedCornerShape(14.dp)
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(c.surfaceMuted)
+            .border(1.dp, c.border, shape)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = c.textTertiary,
+        )
+        Spacer(Modifier.height(3.dp))
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.Medium,
+            color = c.textPrimary,
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
 @Composable
 private fun OverviewCard(machine: Machine) {
-    SectionCard(title = "概览") {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = machine.desiredState.ifBlank { machine.state },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+    val c = LocalAppColors.current
+    val cells = buildList {
+        add("模板" to (machine.template?.let { "${it.id} @ ${it.version}" } ?: "—"))
+        add("规格" to (machine.spec?.let { specLabel(it) } ?: "—"))
+        add(
+            "存储" to (
+                machine.storage?.let {
+                    "${it.sizeGiB} GiB · ${it.mountPath}${if (it.synced) "" else " · 同步中"}"
+                } ?: "—"
+                ),
+        )
+        add("登录用户" to (machine.guestUser ?: "—"))
+        add(
+            "空闲暂停" to (
+                machine.autoSuspendAfterSeconds?.let {
+                    if (it == 0) "关闭" else "${it / 60} 分钟"
+                } ?: "—"
+                ),
+        )
+        add(
+            "最长运行" to (
+                machine.maxRunMinutes?.let { if (it < 0) "不限制" else "$it 分钟" } ?: "—"
+                ),
+        )
+        machine.readyAt?.let { add("就绪时间" to appFormatTime(it)) }
+    }
+    InstaSectionCard(
+        title = "概览",
+        icon = Icons.Rounded.Info,
+        subtitle = "状态与资源配置",
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            MachineStatePill(machine)
+            if (machine.desiredState.isNotBlank() && machine.desiredState != machine.state) {
+                Spacer(Modifier.width(8.dp))
+                AppPill(
+                    text = "目标 · ${desiredStateLabel(machine.desiredState)}",
+                    container = c.surfaceMuted,
+                    contentColor = c.textSecondary,
                 )
             }
-            StateBadge(machine.state, machine.runtime?.ready == true)
         }
-        HorizontalDivider()
-        LabeledValue("模板", machine.template?.let { "${it.id} @ ${it.version}" } ?: "—")
-        LabeledValue("规格", machine.spec?.let { specLabel(it) } ?: "—")
-        LabeledValue(
-            "存储",
-            machine.storage?.let {
-                "${it.sizeGiB} GiB · ${it.mountPath}${if (it.synced) "" else " · 同步中"}"
-            } ?: "—",
-        )
-        LabeledValue("登录用户", machine.guestUser ?: "—")
-        LabeledValue(
-            "空闲暂停",
-            machine.autoSuspendAfterSeconds?.let {
-                if (it == 0) "关闭" else "${it / 60} 分钟"
-            } ?: "—",
-        )
-        LabeledValue(
-            "最长运行",
-            machine.maxRunMinutes?.let { if (it < 0) "不限制" else "$it 分钟" } ?: "—",
-        )
-        machine.readyAt?.let { LabeledValue("就绪时间", it) }
+        cells.chunked(2).forEach { row ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                row.forEach { (label, value) ->
+                    InfoCell(
+                        label = label,
+                        value = value,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                    )
+                }
+                if (row.size == 1) {
+                    Spacer(Modifier.weight(1f))
+                }
+            }
+        }
         machine.lastError?.let {
-            Text(
-                text = "${it.code}: ${it.message}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
+            AppErrorBanner(
+                message = "${it.code}: ${it.message}",
+                modifier = Modifier.fillMaxWidth(),
             )
         }
     }
@@ -1021,59 +1710,100 @@ private fun LifecycleCard(
     onAction: (Machine, String) -> Unit,
     onDelete: () -> Unit,
 ) {
-    SectionCard(title = "生命周期") {
+    val c = LocalAppColors.current
+    InstaSectionCard(
+        title = "生命周期",
+        icon = Icons.Rounded.PowerSettingsNew,
+        subtitle = "启动、暂停、停止或删除机器",
+    ) {
         if (machine.isTransitional) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            LinearProgressIndicator(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .clip(CircleShape),
+                color = c.accent,
+                trackColor = c.surfaceMuted,
+            )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            when (machine.state) {
-                "running" -> {
-                    OutlinedButton(
+        when (machine.state) {
+            "running" -> {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    AppSoftButton(
+                        text = "暂停",
+                        icon = Icons.Rounded.Pause,
                         onClick = { onAction(machine, "suspend") },
                         enabled = !busy,
-                    ) {
-                        Text("暂停")
-                    }
-                    OutlinedButton(
+                        modifier = Modifier.weight(1f),
+                        height = 44.dp,
+                        containerColor = c.amberSoft,
+                        contentColor = c.amberText,
+                        borderColor = c.amber.copy(alpha = 0.25f),
+                    )
+                    AppSoftButton(
+                        text = "停止",
+                        icon = Icons.Rounded.Stop,
                         onClick = { onAction(machine, "stop") },
                         enabled = !busy,
-                    ) {
-                        Text("停止")
-                    }
-                }
-
-                "suspended" -> {
-                    Button(
-                        onClick = { onAction(machine, "resume") },
-                        enabled = !busy,
-                    ) {
-                        Text("恢复")
-                    }
-                    Button(
-                        onClick = { onAction(machine, "start") },
-                        enabled = !busy,
-                    ) {
-                        Text("重新启动")
-                    }
-                }
-
-                "stopped", "error" -> {
-                    Button(
-                        onClick = { onAction(machine, "start") },
-                        enabled = !busy,
-                    ) {
-                        Text("启动")
-                    }
+                        modifier = Modifier.weight(1f),
+                        height = 44.dp,
+                        containerColor = c.surfaceMuted,
+                        contentColor = c.textSecondary,
+                        borderColor = c.border,
+                    )
                 }
             }
+            "suspended" -> {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    AppSoftButton(
+                        text = "恢复",
+                        icon = Icons.Rounded.PlayArrow,
+                        onClick = { onAction(machine, "resume") },
+                        enabled = !busy,
+                        modifier = Modifier.weight(1f),
+                        height = 44.dp,
+                    )
+                    AppSoftButton(
+                        text = "重新启动",
+                        icon = Icons.Rounded.Refresh,
+                        onClick = { onAction(machine, "start") },
+                        enabled = !busy,
+                        modifier = Modifier.weight(1f),
+                        height = 44.dp,
+                        containerColor = c.surfaceMuted,
+                        contentColor = c.textSecondary,
+                        borderColor = c.border,
+                    )
+                }
+            }
+            "stopped", "error" -> {
+                AppSoftButton(
+                    text = "启动",
+                    icon = Icons.Rounded.PlayArrow,
+                    onClick = { onAction(machine, "start") },
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth(),
+                    height = 44.dp,
+                )
+            }
         }
-        OutlinedButton(
+        AppSoftButton(
+            text = "删除机器",
+            icon = Icons.Rounded.Delete,
             onClick = onDelete,
             enabled = !busy,
             modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text("删除机器", color = MaterialTheme.colorScheme.error)
-        }
+            height = 44.dp,
+            containerColor = c.redSoft,
+            contentColor = c.redText,
+            borderColor = c.red.copy(alpha = 0.24f),
+        )
     }
 }
 
@@ -1084,103 +1814,168 @@ private fun CommandCard(
     busy: Boolean,
     onRun: (String, String) -> Unit,
 ) {
+    val c = LocalAppColors.current
     var command by rememberSaveable(machine.id) { mutableStateOf("") }
     var cwd by rememberSaveable(machine.id) { mutableStateOf("") }
     val running = machine.state == "running"
 
-    SectionCard(title = "运行命令") {
-        Text(
-            text = if (running) {
-                "以登录用户执行 bash -lc，非零退出码仍算成功响应。"
-            } else {
-                "机器未运行，启动后才能执行命令。"
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        OutlinedTextField(
+    InstaSectionCard(
+        title = "运行命令",
+        icon = Icons.Rounded.Terminal,
+        subtitle = if (running) {
+            "以登录用户执行 bash -lc，非零退出码仍算成功响应"
+        } else {
+            "机器未运行，启动后才能执行命令"
+        },
+    ) {
+        AppTextField(
             value = command,
             onValueChange = { command = it },
-            label = { Text("命令") },
-            placeholder = { Text("uname -a && df -h") },
+            modifier = Modifier.fillMaxWidth(),
+            label = "命令",
+            placeholder = "uname -a && df -h",
+            singleLine = false,
             minLines = 3,
             maxLines = 6,
-            modifier = Modifier.fillMaxWidth(),
         )
-        OutlinedTextField(
+        AppTextField(
             value = cwd,
             onValueChange = { cwd = it },
-            label = { Text("工作目录（可选）") },
-            placeholder = { Text("/data/home") },
+            modifier = Modifier.fillMaxWidth(),
+            label = "工作目录（可选）",
+            placeholder = "/data/home",
             singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
         )
-        Button(
-            onClick = { onRun(command, cwd) },
+        AppGradientButton(
+            text = if (exec?.running == true) "执行中…" else "运行命令",
+            icon = Icons.Rounded.Terminal,
+            loading = exec?.running == true,
             enabled = running && command.isNotBlank() && !busy,
+            onClick = { onRun(command, cwd) },
             modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(if (exec?.running == true) "执行中…" else "运行")
-        }
+            height = 46.dp,
+        )
+        exec?.let { ExecOutputCard(it) }
+    }
+}
 
-        exec?.let { result ->
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        text = "$ ${result.command}",
-                        style = MaterialTheme.typography.labelMedium,
+@Composable
+private fun ExecOutputCard(result: ExecOutput) {
+    val c = LocalAppColors.current
+    val shape = RoundedCornerShape(16.dp)
+    val failed = result.error != null || result.timedOut || (result.exitCode ?: 0) != 0
+    val statusLabel = when {
+        result.running -> "运行中"
+        result.error != null -> "失败"
+        result.timedOut -> "超时"
+        result.exitCode != null -> "exit ${result.exitCode}"
+        else -> "完成"
+    }
+    val statusFg = when {
+        result.running -> c.accentText
+        failed -> c.redText
+        else -> c.greenText
+    }
+    val statusBg = when {
+        result.running -> c.accentSoft
+        failed -> c.redSoft
+        else -> c.greenSoft
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(c.surfaceMuted)
+            .border(1.dp, c.border, shape)
+            .padding(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = Icons.Rounded.Terminal,
+                contentDescription = null,
+                tint = c.accent,
+                modifier = Modifier.size(15.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = "$ ${result.command}",
+                style = TextStyle(
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                    color = c.textPrimary,
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(8.dp))
+            AppPill(
+                text = statusLabel,
+                container = statusBg,
+                contentColor = statusFg,
+                dotColor = statusFg,
+            )
+        }
+        if (result.running) {
+            Spacer(Modifier.height(8.dp))
+            LinearProgressIndicator(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .clip(CircleShape),
+                color = c.accent,
+                trackColor = c.border,
+            )
+        }
+        if (result.truncated) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "输出已截断",
+                style = MaterialTheme.typography.labelSmall,
+                color = c.textTertiary,
+            )
+        }
+        result.error?.let {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = it,
+                style = MaterialTheme.typography.bodySmall,
+                color = c.redText,
+            )
+        }
+        if (result.stdout.isNotBlank()) {
+            Spacer(Modifier.height(10.dp))
+            SelectionContainer {
+                Text(
+                    text = result.stdout.trimEnd(),
+                    style = TextStyle(
                         fontFamily = FontFamily.Monospace,
-                    )
-                    Text(
-                        text = when {
-                            result.running -> "运行中…"
-                            result.error != null -> result.error
-                            result.timedOut -> "超时 · exit ${result.exitCode}"
-                            else -> "exit ${result.exitCode}" +
-                                if (result.truncated) " · 输出已截断" else ""
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (result.error != null || (result.exitCode ?: 0) != 0) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    )
-                    if (result.running) {
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    }
-                    if (result.stdout.isNotBlank()) {
-                        SelectionContainer {
-                            Text(
-                                text = result.stdout.trimEnd(),
-                                style = MaterialTheme.typography.bodySmall,
-                                fontFamily = FontFamily.Monospace,
-                            )
-                        }
-                    }
-                    if (result.stderr.isNotBlank()) {
-                        Text(
-                            text = "stderr",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                        SelectionContainer {
-                            Text(
-                                text = result.stderr.trimEnd(),
-                                style = MaterialTheme.typography.bodySmall,
-                                fontFamily = FontFamily.Monospace,
-                                color = MaterialTheme.colorScheme.error,
-                            )
-                        }
-                    }
-                }
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp,
+                        color = c.textSecondary,
+                    ),
+                )
+            }
+        }
+        if (result.stderr.isNotBlank()) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "stderr",
+                style = MaterialTheme.typography.labelSmall,
+                color = c.redText,
+            )
+            Spacer(Modifier.height(3.dp))
+            SelectionContainer {
+                Text(
+                    text = result.stderr.trimEnd(),
+                    style = TextStyle(
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp,
+                        color = c.redText,
+                    ),
+                )
             }
         }
     }
@@ -1196,135 +1991,237 @@ private fun DesktopCard(
     onAction: (String) -> Unit,
     onLink: () -> Unit,
 ) {
+    val c = LocalAppColors.current
     val uriHandler = LocalUriHandler.current
     val running = machine.state == "running"
 
-    SectionCard(title = "桌面") {
+    InstaSectionCard(
+        title = "桌面",
+        icon = Icons.Rounded.Computer,
+        subtitle = "浏览器图形桌面与远程控制",
+    ) {
         if (!running) {
-            Text(
-                text = "机器未运行，启动后可使用桌面。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(c.surfaceMuted)
+                    .border(1.dp, c.border, RoundedCornerShape(14.dp))
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Info,
+                    contentDescription = null,
+                    tint = c.textTertiary,
+                    modifier = Modifier.size(17.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "机器未运行，启动后可使用桌面。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.textSecondary,
+                )
+            }
         } else {
-            val status = when {
-                desktop == null -> "状态未知"
-                desktop.installing -> "安装中"
-                desktop.failed -> "安装失败"
-                desktop.running -> "运行中"
-                desktop.installed -> "已安装，未启动"
-                else -> "未安装"
+            val (statusLabel, statusFg, statusBg) = when {
+                desktop == null -> Triple("状态未知", c.textSecondary, c.surfaceMuted)
+                desktop.installing -> Triple("安装中", c.accentText, c.accentSoft)
+                desktop.failed -> Triple("安装失败", c.redText, c.redSoft)
+                desktop.running -> Triple("运行中", c.greenText, c.greenSoft)
+                desktop.installed -> Triple("已安装，未启动", c.accentText, c.accentSoft)
+                else -> Triple("未安装", c.textSecondary, c.surfaceMuted)
             }
-            LabeledValue("状态", status)
-            desktop?.controller?.let {
-                LabeledValue("控制权", if (it == "human") "人工" else "Agent")
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                AppPill(text = statusLabel, container = statusBg, contentColor = statusFg, dotColor = statusFg)
+                desktop?.controller?.let {
+                    AppPill(
+                        text = "控制权 · ${if (it == "human") "人工" else "Agent"}",
+                        container = c.surfaceMuted,
+                        contentColor = c.textSecondary,
+                    )
+                }
             }
-            desktop?.hint?.let {
+            desktop?.hint?.takeIf { it.isNotBlank() }?.let {
                 Text(
                     text = it,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = c.textSecondary,
+                    lineHeight = 19.sp,
                 )
             }
             desktop?.controlError?.let {
-                Text(
-                    text = it,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
+                AppErrorBanner(message = it, modifier = Modifier.fillMaxWidth())
             }
-            desktop?.log?.takeIf { it.isNotBlank() }?.let {
-                SelectionContainer {
+            desktop?.log?.takeIf { it.isNotBlank() }?.let { log ->
+                val logShape = RoundedCornerShape(14.dp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(logShape)
+                        .background(c.surfaceMuted)
+                        .border(1.dp, c.border, logShape)
+                        .padding(11.dp),
+                ) {
                     Text(
-                        text = it.takeLast(1200),
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = "桌面日志",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = c.textTertiary,
                     )
+                    Spacer(Modifier.height(5.dp))
+                    SelectionContainer {
+                        Text(
+                            text = log.takeLast(1200),
+                            style = TextStyle(
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                lineHeight = 16.sp,
+                                color = c.textSecondary,
+                            ),
+                        )
+                    }
                 }
             }
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { onAction("status") }, enabled = running && !busy) {
-                Text("状态")
-            }
-            OutlinedButton(
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            AppSoftButton(
+                text = "状态",
+                onClick = { onAction("status") },
+                enabled = running && !busy,
+                modifier = Modifier.weight(1f),
+                height = 42.dp,
+                containerColor = c.surfaceMuted,
+                contentColor = c.textSecondary,
+                borderColor = c.border,
+            )
+            AppSoftButton(
+                text = "安装",
                 onClick = { onAction("install") },
                 enabled = running &&
                     !busy &&
                     desktop?.installed != true &&
                     desktop?.installing != true,
-            ) {
-                Text("安装")
-            }
-            Button(
+                modifier = Modifier.weight(1f),
+                height = 42.dp,
+                containerColor = c.accentSoft,
+                contentColor = c.accentText,
+                borderColor = c.accent.copy(alpha = 0.26f),
+            )
+            AppSoftButton(
+                text = "启动",
                 onClick = { onAction("start") },
                 enabled = running &&
                     !busy &&
                     desktop?.installed == true &&
                     desktop?.running != true &&
                     desktop?.installing != true,
-            ) {
-                Text("启动")
-            }
+                modifier = Modifier.weight(1f),
+                height = 42.dp,
+                containerColor = c.accent,
+                contentColor = c.onAccent,
+                borderColor = c.accent,
+            )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            AppSoftButton(
+                text = "接管",
                 onClick = { onAction("takeover") },
                 enabled = running && !busy && desktop?.running == true,
-            ) {
-                Text("接管")
-            }
-            OutlinedButton(
+                modifier = Modifier.weight(1f),
+                height = 40.dp,
+                containerColor = c.surfaceMuted,
+                contentColor = c.textSecondary,
+                borderColor = c.border,
+            )
+            AppSoftButton(
+                text = "交还",
                 onClick = { onAction("handback") },
                 enabled = running && !busy && desktop?.running == true,
-            ) {
-                Text("交还")
-            }
-            OutlinedButton(
+                modifier = Modifier.weight(1f),
+                height = 40.dp,
+                containerColor = c.surfaceMuted,
+                contentColor = c.textSecondary,
+                borderColor = c.border,
+            )
+            AppSoftButton(
+                text = "观看链接",
                 onClick = onLink,
                 enabled = running && !busy,
-            ) {
-                Text("观看链接")
-            }
+                modifier = Modifier.weight(1f),
+                height = 40.dp,
+                containerColor = c.accentSoft,
+                contentColor = c.accentText,
+                borderColor = c.accent.copy(alpha = 0.26f),
+            )
         }
 
         linkUrl?.let { url ->
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.fillMaxWidth(),
+            val linkShape = RoundedCornerShape(16.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(linkShape)
+                    .background(c.surfaceMuted)
+                    .border(1.dp, c.border, linkShape)
+                    .padding(12.dp),
             ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.Link,
+                        contentDescription = null,
+                        tint = c.accent,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
                     Text(
                         text = "桌面链接（任何人可打开）",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = c.textTertiary,
+                        modifier = Modifier.weight(1f),
                     )
-                    SelectionContainer {
-                        Text(
-                            text = url,
-                            style = MaterialTheme.typography.bodySmall,
+                }
+                Spacer(Modifier.height(6.dp))
+                SelectionContainer {
+                    Text(
+                        text = url,
+                        style = TextStyle(
                             fontFamily = FontFamily.Monospace,
-                        )
-                    }
-                    linkExpiresAt?.let {
-                        Text(
-                            text = "过期时间 $it",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { uriHandler.openUri(url) }) {
-                            Text("打开")
-                        }
-                        CopyButton(text = url)
-                    }
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp,
+                            color = c.textPrimary,
+                        ),
+                    )
+                }
+                linkExpiresAt?.let {
+                    Spacer(Modifier.height(5.dp))
+                    Text(
+                        text = "过期时间 ${appFormatTime(it)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = c.textTertiary,
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    AppSoftButton(
+                        text = "打开",
+                        icon = Icons.Rounded.OpenInNew,
+                        onClick = { runCatching { uriHandler.openUri(url) } },
+                        height = 36.dp,
+                    )
+                    CopyButton(text = url)
                 }
             }
         }
@@ -1340,115 +2237,211 @@ private fun PortsCard(
     onPublish: () -> Unit,
     onUnpublish: (Int) -> Unit,
 ) {
+    val c = LocalAppColors.current
     val uriHandler = LocalUriHandler.current
 
-    SectionCard(title = "公网端口") {
-        Text(
-            text = if (enabled) {
-                "给机器里的 HTTP 服务分配 HTTPS 链接；发布不会启动服务。"
-            } else {
-                "服务端未启用公网端口。"
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-
+    InstaSectionCard(
+        title = "公网端口",
+        icon = Icons.Rounded.Public,
+        subtitle = if (enabled) "给机器里的 HTTP 服务分配 HTTPS 链接" else "服务端未启用公网端口",
+    ) {
         lastPort?.tokenUrl?.let { tokenUrl ->
-            Surface(
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.fillMaxWidth(),
+            val shape = RoundedCornerShape(16.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(shape)
+                    .background(c.amberSoft)
+                    .border(1.dp, c.amber.copy(alpha = 0.28f), shape)
+                    .padding(12.dp),
             ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.WarningAmber,
+                        contentDescription = null,
+                        tint = c.amber,
+                        modifier = Modifier.size(17.dp),
+                    )
+                    Spacer(Modifier.width(7.dp))
                     Text(
                         text = "私密端口 ${lastPort.port} 的 tokenUrl 只显示这一次",
                         style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = c.amberText,
                     )
-                    SelectionContainer {
-                        Text(
-                            text = tokenUrl,
-                            style = MaterialTheme.typography.bodySmall,
+                }
+                Spacer(Modifier.height(8.dp))
+                SelectionContainer {
+                    Text(
+                        text = tokenUrl,
+                        style = TextStyle(
                             fontFamily = FontFamily.Monospace,
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = { uriHandler.openUri(tokenUrl) }) {
-                            Text("打开")
-                        }
-                        CopyButton(text = tokenUrl)
-                    }
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp,
+                            color = c.textPrimary,
+                        ),
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    AppSoftButton(
+                        text = "打开",
+                        icon = Icons.Rounded.OpenInNew,
+                        onClick = { runCatching { uriHandler.openUri(tokenUrl) } },
+                        height = 36.dp,
+                        containerColor = c.amberSoft,
+                        contentColor = c.amberText,
+                        borderColor = c.amber.copy(alpha = 0.26f),
+                    )
+                    CopyButton(text = tokenUrl)
                 }
             }
         }
 
         if (ports.isEmpty()) {
             Text(
-                text = "还没有发布的端口。",
+                text = if (enabled) "还没有发布的端口。" else "服务端未启用公网端口。",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = c.textTertiary,
             )
         }
 
         ports.forEach { port ->
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "${port.port} · ${port.name.ifBlank { "未命名" }}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        text = if (port.access == "private") "私密" else "公开",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-                if (port.url.isNotBlank()) {
-                    SelectionContainer {
-                        Text(
-                            text = port.url,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = FontFamily.Monospace,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (port.url.startsWith("https://")) {
-                            TextButton(onClick = { uriHandler.openUri(port.url) }) {
-                                Text("打开")
-                            }
-                        }
-                        CopyButton(text = port.url)
-                        TextButton(
-                            onClick = { onUnpublish(port.port) },
-                            enabled = !busy,
-                        ) {
-                            Text("取消发布", color = MaterialTheme.colorScheme.error)
-                        }
-                    }
-                } else {
-                    Text(
-                        text = "URL 未配置",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                HorizontalDivider()
-            }
+            PortItem(port = port, busy = busy, onUnpublish = onUnpublish)
         }
 
-        Button(
+        AppGradientButton(
+            text = "发布端口",
+            icon = Icons.Rounded.Add,
             onClick = onPublish,
             enabled = enabled && !busy,
             modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text("发布端口")
+            height = 46.dp,
+        )
+    }
+}
+
+@Composable
+private fun PortItem(
+    port: PublicPort,
+    busy: Boolean,
+    onUnpublish: (Int) -> Unit,
+) {
+    val c = LocalAppColors.current
+    val uriHandler = LocalUriHandler.current
+    val shape = RoundedCornerShape(16.dp)
+    val private = port.access == "private"
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(c.surfaceMuted)
+            .border(1.dp, c.border, shape)
+            .padding(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val tileShape = RoundedCornerShape(13.dp)
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(tileShape)
+                    .background(c.accentSoft)
+                    .border(1.dp, c.accent.copy(alpha = 0.16f), tileShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "${port.port}",
+                    style = TextStyle(
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = c.accentText,
+                    ),
+                    maxLines = 1,
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = port.name.ifBlank { "未命名服务" },
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = c.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    if (private) {
+                        AppPill("私密", c.amberSoft, c.amberText, dotColor = c.amber)
+                    } else {
+                        AppPill("公开", c.greenSoft, c.greenText, dotColor = c.green)
+                    }
+                }
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = listOfNotNull(
+                        port.protocol.uppercase().takeIf { it.isNotBlank() },
+                        port.address?.takeIf { it.isNotBlank() },
+                    ).joinToString(" · ").ifBlank { "端口 ${port.port}" },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.textTertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        if (port.url.isNotBlank()) {
+            SelectionContainer {
+                Text(
+                    text = port.url,
+                    style = TextStyle(
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp,
+                        color = c.textSecondary,
+                    ),
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (port.url.startsWith("https://")) {
+                    AppSoftButton(
+                        text = "打开",
+                        icon = Icons.Rounded.OpenInNew,
+                        onClick = { runCatching { uriHandler.openUri(port.url) } },
+                        height = 36.dp,
+                        containerColor = c.accentSoft,
+                        contentColor = c.accentText,
+                        borderColor = c.accent.copy(alpha = 0.26f),
+                    )
+                }
+                CopyButton(text = port.url)
+                AppSoftButton(
+                    text = "取消发布",
+                    icon = Icons.Rounded.Delete,
+                    onClick = { onUnpublish(port.port) },
+                    enabled = !busy,
+                    height = 36.dp,
+                    containerColor = c.redSoft,
+                    contentColor = c.redText,
+                    borderColor = c.red.copy(alpha = 0.24f),
+                )
+            }
+        } else {
+            Text(
+                text = "URL 未配置",
+                style = MaterialTheme.typography.bodySmall,
+                color = c.textTertiary,
+            )
         }
     }
 }
@@ -1460,57 +2453,69 @@ private fun SshCard(
     busy: Boolean,
     onIssue: () -> Unit,
 ) {
-    SectionCard(title = "SSH") {
-        Text(
-            text = "生成临时 SSH token，无需上传公钥；token 只显示一次。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Button(
+    val c = LocalAppColors.current
+    InstaSectionCard(
+        title = "SSH",
+        icon = Icons.Rounded.Key,
+        subtitle = "生成临时 SSH token，无需上传公钥；token 只显示一次",
+    ) {
+        AppSoftButton(
+            text = "生成 SSH 登录命令",
+            icon = Icons.Rounded.Key,
             onClick = onIssue,
             enabled = machine.state != "deleting" && !busy,
             modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text("生成 SSH 登录命令")
-        }
-
+            height = 46.dp,
+        )
         token?.let {
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.fillMaxWidth(),
+            val shape = RoundedCornerShape(16.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(shape)
+                    .background(c.surfaceMuted)
+                    .border(1.dp, c.border, shape)
+                    .padding(12.dp),
             ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
+                SelectionContainer {
+                    Text(
+                        text = it.command,
+                        style = TextStyle(
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp,
+                            color = c.textPrimary,
+                        ),
+                    )
+                }
+                it.expiresAt?.let { expires ->
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "过期时间 ${appFormatTime(expires)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = c.textTertiary,
+                    )
+                }
+                it.hostKeyFingerprint?.let { fingerprint ->
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Host key $fingerprint",
+                        style = TextStyle(
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            lineHeight = 16.sp,
+                            color = c.textTertiary,
+                        ),
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    SelectionContainer {
-                        Text(
-                            text = it.command,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = FontFamily.Monospace,
-                        )
-                    }
-                    it.expiresAt?.let { expires ->
-                        Text(
-                            text = "过期时间 $expires",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    it.hostKeyFingerprint?.let { fingerprint ->
-                        Text(
-                            text = "Host key $fingerprint",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontFamily = FontFamily.Monospace,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CopyButton(text = it.command)
-                        it.moshCommand?.let { mosh ->
-                            CopyButton(text = mosh, label = "复制 mosh")
-                        }
+                    CopyButton(text = it.command, label = "复制命令")
+                    it.moshCommand?.let { mosh ->
+                        CopyButton(text = mosh, label = "复制 mosh")
                     }
                 }
             }
@@ -1526,153 +2531,107 @@ private fun SnapshotActionsCard(
     onSave: () -> Unit,
     onRestore: () -> Unit,
 ) {
+    val c = LocalAppColors.current
     val own = snapshots.filter { it.sourceMachineId == machine.id }
     val ready = snapshots.count { it.status == "ready" }
 
-    SectionCard(title = "快照") {
-        Text(
-            text = "快照保存系统盘与 /data，不包含内存和运行中的程序。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = onSave, enabled = !busy) {
-                Text("保存快照")
-            }
-            OutlinedButton(
+    InstaSectionCard(
+        title = "快照",
+        icon = Icons.Rounded.PhotoCamera,
+        subtitle = "快照保存系统盘与 /data，不包含内存和运行中的程序",
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            AppSoftButton(
+                text = "保存快照",
+                icon = Icons.Rounded.Save,
+                onClick = onSave,
+                enabled = !busy,
+                modifier = Modifier.weight(1f),
+                height = 44.dp,
+                containerColor = c.accentSoft,
+                contentColor = c.accentText,
+                borderColor = c.accent.copy(alpha = 0.26f),
+            )
+            AppSoftButton(
+                text = "恢复快照…",
+                icon = Icons.Rounded.Refresh,
                 onClick = onRestore,
                 enabled = !busy && ready > 0,
-            ) {
-                Text("恢复快照…")
-            }
+                modifier = Modifier.weight(1f),
+                height = 44.dp,
+                containerColor = c.surfaceMuted,
+                contentColor = c.textSecondary,
+                borderColor = c.border,
+            )
         }
-        Text(
-            text = "本机快照 ${own.size} 个 · 可用快照 $ready 个",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            AppPill(
+                text = "本机快照 ${own.size} 个",
+                container = c.surfaceMuted,
+                contentColor = c.textSecondary,
+            )
+            AppPill(
+                text = "可用快照 $ready 个",
+                container = c.accentSoft,
+                contentColor = c.accentText,
+            )
+        }
         own.take(5).forEach { snapshot ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
                     text = snapshot.name,
                     style = MaterialTheme.typography.bodySmall,
+                    color = c.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                Text(
-                    text = snapshot.status,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Spacer(Modifier.width(8.dp))
+                SnapshotStatusPill(snapshot.status)
             }
         }
     }
 }
 
 @Composable
-private fun SectionCard(
-    title: String,
-    content: @Composable ColumnScope.() -> Unit,
+private fun CopyButton(
+    text: String,
+    modifier: Modifier = Modifier,
+    label: String = "复制",
 ) {
-    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-            )
-            content()
-        }
-    }
-}
-
-@Composable
-private fun LabeledValue(label: String, value: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(88.dp),
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodySmall,
-        )
-    }
-}
-
-@Composable
-private fun CopyButton(text: String, label: String = "复制") {
+    val c = LocalAppColors.current
     val clipboard = LocalClipboardManager.current
     var copied by remember(text) { mutableStateOf(false) }
 
     LaunchedEffect(copied) {
         if (copied) {
-            delay(2_000)
+            delay(1_800)
             copied = false
         }
     }
 
-    TextButton(
+    AppSoftButton(
+        text = if (copied) "已复制" else label,
+        icon = if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
         onClick = {
             clipboard.setText(AnnotatedString(text))
             copied = true
         },
-    ) {
-        Text(if (copied) "已复制" else label)
-    }
-}
-
-@Composable
-private fun StateBadge(state: String, ready: Boolean) {
-    val label = when (state) {
-        "running" -> if (ready) "运行中" else "启动中"
-        "suspended" -> "已暂停"
-        "stopped" -> "已停止"
-        "error" -> "错误"
-        "creating" -> "创建中"
-        "starting" -> "启动中"
-        "stopping" -> "停止中"
-        "suspending" -> "暂停中"
-        "resuming" -> "恢复中"
-        "deleting" -> "删除中"
-        else -> state
-    }
-    val color = when (state) {
-        "running" -> MaterialTheme.colorScheme.secondary
-        "error" -> MaterialTheme.colorScheme.error
-        "stopped" -> MaterialTheme.colorScheme.onSurfaceVariant
-        else -> MaterialTheme.colorScheme.primary
-    }
-    Badge(label = label, color = color)
-}
-
-@Composable
-private fun SnapshotBadge(status: String) {
-    val color = when (status) {
-        "ready" -> MaterialTheme.colorScheme.secondary
-        "failed" -> MaterialTheme.colorScheme.error
-        else -> MaterialTheme.colorScheme.primary
-    }
-    Badge(label = status, color = color)
-}
-
-@Composable
-private fun Badge(label: String, color: androidx.compose.ui.graphics.Color) {
-    Surface(
-        color = color.copy(alpha = 0.15f),
-        shape = CircleShape,
-    ) {
-        Text(
-            text = label,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-            color = color,
-            style = MaterialTheme.typography.labelMedium,
-        )
-    }
+        modifier = modifier,
+        height = 36.dp,
+        containerColor = if (copied) c.greenSoft else c.surfaceMuted,
+        contentColor = if (copied) c.greenText else c.accentText,
+        borderColor = if (copied) c.green.copy(alpha = 0.26f) else c.border,
+    )
 }
 
 @Composable
@@ -1683,17 +2642,34 @@ private fun ConfirmDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val c = LocalAppColors.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = { Text(text) },
+        containerColor = c.surfaceElevated,
+        shape = RoundedCornerShape(26.dp),
+        titleContentColor = c.textPrimary,
+        textContentColor = c.textSecondary,
+        title = {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+            )
+        },
+        text = { Text(text = text, style = MaterialTheme.typography.bodyMedium) },
         confirmButton = {
-            TextButton(onClick = onConfirm) {
-                Text(confirm, color = MaterialTheme.colorScheme.error)
+            TextButton(
+                onClick = onConfirm,
+                colors = ButtonDefaults.textButtonColors(contentColor = c.redText),
+            ) {
+                Text(confirm, fontWeight = FontWeight.SemiBold)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                colors = ButtonDefaults.textButtonColors(contentColor = c.textSecondary),
+            ) {
                 Text("取消")
             }
         },
@@ -1708,6 +2684,7 @@ private fun CreateMachineDialog(
     onDismiss: () -> Unit,
     onCreate: (CreateRequest) -> Unit,
 ) {
+    val c = LocalAppColors.current
     var name by rememberSaveable { mutableStateOf("") }
     var selectedTemplate by rememberSaveable { mutableStateOf("") }
 
@@ -1723,42 +2700,79 @@ private fun CreateMachineDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (snapshot == null) "新建机器" else "从快照新建") },
+        containerColor = c.surfaceElevated,
+        shape = RoundedCornerShape(26.dp),
+        titleContentColor = c.textPrimary,
+        textContentColor = c.textSecondary,
+        title = {
+            Text(
+                text = if (snapshot == null) "新建机器" else "从快照新建",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+            )
+        },
         text = {
             Column(
                 modifier = Modifier
                     .heightIn(max = 480.dp)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                OutlinedTextField(
+                AppTextField(
                     value = name,
                     onValueChange = { value ->
                         name = value.filter {
                             it in 'a'..'z' || it in '0'..'9' || it == '-'
                         }.trimStart('-').take(63)
                     },
-                    label = { Text("名称（可选）") },
-                    placeholder = { Text("box-dev") },
+                    label = "名称（可选）",
+                    placeholder = "box-dev",
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
 
                 if (snapshot != null) {
-                    Text(
-                        text = "来源快照：${snapshot.name}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    val shape = RoundedCornerShape(14.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(shape)
+                            .background(c.accentSoft)
+                            .border(1.dp, c.accent.copy(alpha = 0.24f), shape)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PhotoCamera,
+                            contentDescription = null,
+                            tint = c.accent,
+                            modifier = Modifier.size(17.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "来源快照：${snapshot.name}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = c.accentText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 } else {
-                    Text("模板", style = MaterialTheme.typography.labelLarge)
-                    templateIds.chunked(2).forEach { row ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            row.forEach { id ->
-                                FilterChip(
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "模板",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = c.textSecondary,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            templateIds.forEach { id ->
+                                AppChoiceChip(
+                                    text = id,
                                     selected = template == id,
                                     onClick = { selectedTemplate = id },
-                                    label = { Text(id) },
                                 )
                             }
                         }
@@ -1766,34 +2780,42 @@ private fun CreateMachineDialog(
                 }
 
                 if (specs.size > 1) {
-                    Text("规格", style = MaterialTheme.typography.labelLarge)
-                    specs.chunked(2).forEach { row ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            row.forEach { option ->
-                                FilterChip(
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "规格",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = c.textSecondary,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            specs.forEach { option ->
+                                AppChoiceChip(
+                                    text = specLabel(option),
                                     selected = option.vcpus == spec.vcpus &&
                                         option.memMiB == spec.memMiB,
                                     onClick = {
                                         selectedSpecVcpus = option.vcpus
                                         selectedSpecMem = option.memMiB
                                     },
-                                    label = { Text(specLabel(option)) },
                                 )
                             }
                         }
                     }
                 } else {
                     Text(
-                        text = specLabel(spec),
+                        text = "规格 · ${specLabel(spec)}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = c.textSecondary,
                     )
                 }
 
                 Text(
                     text = "创建后自动启动。免费计划可用 agent-browser、android、omarchy、ci。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.textTertiary,
+                    lineHeight = 17.sp,
                 )
             }
         },
@@ -1811,16 +2833,19 @@ private fun CreateMachineDialog(
                     )
                 },
                 enabled = !busy && (snapshot != null || template.isNotEmpty()),
+                colors = ButtonDefaults.textButtonColors(contentColor = c.accentText),
             ) {
-                Text("创建")
+                Text("创建", fontWeight = FontWeight.SemiBold)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                colors = ButtonDefaults.textButtonColors(contentColor = c.textSecondary),
+            ) {
                 Text("取消")
             }
         },
-        shape = RoundedCornerShape(24.dp),
     )
 }
 
@@ -1830,6 +2855,7 @@ private fun PublishPortDialog(
     onDismiss: () -> Unit,
     onPublish: (Int, String, Boolean) -> Unit,
 ) {
+    val c = LocalAppColors.current
     var port by rememberSaveable { mutableStateOf("3000") }
     var name by rememberSaveable { mutableStateOf("") }
     var isPrivate by rememberSaveable { mutableStateOf(false) }
@@ -1838,44 +2864,71 @@ private fun PublishPortDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("发布端口") },
+        containerColor = c.surfaceElevated,
+        shape = RoundedCornerShape(26.dp),
+        titleContentColor = c.textPrimary,
+        textContentColor = c.textSecondary,
+        title = {
+            Text(
+                text = "发布端口",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+            )
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(
+                AppTextField(
                     value = port,
                     onValueChange = { port = it.filter(Char::isDigit).take(5) },
-                    label = { Text("端口") },
-                    placeholder = { Text("3000") },
+                    label = "端口",
+                    placeholder = "3000",
                     singleLine = true,
                     isError = port.isNotEmpty() && !valid,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
+                AppTextField(
                     value = name,
                     onValueChange = { name = it.take(100) },
-                    label = { Text("名称（可选）") },
+                    label = "名称（可选）",
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                val switchShape = RoundedCornerShape(16.dp)
                 Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(switchShape)
+                        .background(c.surfaceMuted)
+                        .border(1.dp, c.border, switchShape)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Switch(checked = isPrivate, onCheckedChange = { isPrivate = it })
+                    Switch(
+                        checked = isPrivate,
+                        onCheckedChange = { isPrivate = it },
+                        colors = appSwitchColors(c),
+                    )
                     Column {
-                        Text("私密访问", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            text = "私密访问",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = c.textPrimary,
+                        )
                         Text(
                             text = "需要 tokenUrl 或 Bearer token 才能访问。",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = c.textTertiary,
+                            lineHeight = 16.sp,
                         )
                     }
                 }
                 Text(
                     text = "端口范围 1024-65535。私密 token 只返回一次。",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = c.textTertiary,
+                    lineHeight = 17.sp,
                 )
             }
         },
@@ -1883,12 +2936,16 @@ private fun PublishPortDialog(
             TextButton(
                 onClick = { if (value != null) onPublish(value, name.trim(), isPrivate) },
                 enabled = valid && !busy,
+                colors = ButtonDefaults.textButtonColors(contentColor = c.accentText),
             ) {
-                Text("发布")
+                Text("发布", fontWeight = FontWeight.SemiBold)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                colors = ButtonDefaults.textButtonColors(contentColor = c.textSecondary),
+            ) {
                 Text("取消")
             }
         },
@@ -1902,6 +2959,7 @@ private fun SaveSnapshotDialog(
     onDismiss: () -> Unit,
     onSave: (String, Boolean) -> Unit,
 ) {
+    val c = LocalAppColors.current
     var name by rememberSaveable { mutableStateOf(defaultName.take(63)) }
     var rootOnly by rememberSaveable { mutableStateOf(false) }
     val valid = name.length in 1..63 &&
@@ -1910,39 +2968,65 @@ private fun SaveSnapshotDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("保存快照") },
+        containerColor = c.surfaceElevated,
+        shape = RoundedCornerShape(26.dp),
+        titleContentColor = c.textPrimary,
+        textContentColor = c.textSecondary,
+        title = {
+            Text(
+                text = "保存快照",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+            )
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(
+                AppTextField(
                     value = name,
                     onValueChange = { value ->
                         name = value.filter {
                             it in 'a'..'z' || it in '0'..'9' || it == '-'
                         }.trimStart('-').take(63)
                     },
-                    label = { Text("快照名称") },
+                    label = "快照名称",
                     singleLine = true,
                     isError = name.isNotEmpty() && !valid,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                val switchShape = RoundedCornerShape(16.dp)
                 Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(switchShape)
+                        .background(c.surfaceMuted)
+                        .border(1.dp, c.border, switchShape)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Switch(checked = rootOnly, onCheckedChange = { rootOnly = it })
+                    Switch(
+                        checked = rootOnly,
+                        onCheckedChange = { rootOnly = it },
+                        colors = appSwitchColors(c),
+                    )
                     Column {
-                        Text("仅系统盘", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            text = "仅系统盘",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = c.textPrimary,
+                        )
                         Text(
                             text = "不保存 /data 中的数据。",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = c.textTertiary,
                         )
                     }
                 }
                 Text(
                     text = "运行中的机器的快照会异步上传，状态从 pending 变为 ready。",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = c.textTertiary,
+                    lineHeight = 17.sp,
                 )
             }
         },
@@ -1950,12 +3034,16 @@ private fun SaveSnapshotDialog(
             TextButton(
                 onClick = { onSave(name, rootOnly) },
                 enabled = valid && !busy,
+                colors = ButtonDefaults.textButtonColors(contentColor = c.accentText),
             ) {
-                Text("保存")
+                Text("保存", fontWeight = FontWeight.SemiBold)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                colors = ButtonDefaults.textButtonColors(contentColor = c.textSecondary),
+            ) {
                 Text("取消")
             }
         },
@@ -1963,56 +3051,122 @@ private fun SaveSnapshotDialog(
 }
 
 @Composable
+private fun appSwitchColors(c: AppColors) = SwitchDefaults.colors(
+    checkedThumbColor = c.onAccent,
+    checkedTrackColor = c.accent,
+    checkedBorderColor = c.accent,
+    uncheckedThumbColor = c.textTertiary,
+    uncheckedTrackColor = c.surfaceMuted,
+    uncheckedBorderColor = c.borderStrong,
+)
+
+@Composable
 private fun RestoreSnapshotDialog(
     snapshots: List<Snapshot>,
     onDismiss: () -> Unit,
     onRestore: (Snapshot) -> Unit,
 ) {
+    val c = LocalAppColors.current
     val ready = snapshots.filter { it.status == "ready" }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("恢复快照") },
+        containerColor = c.surfaceElevated,
+        shape = RoundedCornerShape(26.dp),
+        titleContentColor = c.textPrimary,
+        textContentColor = c.textSecondary,
+        title = {
+            Text(
+                text = "恢复快照",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+            )
+        },
         text = {
             Column(
                 modifier = Modifier
                     .heightIn(max = 400.dp)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(
-                    text = "恢复会覆盖系统盘和 /data，当前数据将丢失。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
+                val warningShape = RoundedCornerShape(14.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(warningShape)
+                        .background(c.amberSoft)
+                        .border(1.dp, c.amber.copy(alpha = 0.24f), warningShape)
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.WarningAmber,
+                        contentDescription = null,
+                        tint = c.amber,
+                        modifier = Modifier.size(17.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "恢复会覆盖系统盘和 /data，当前数据将丢失。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.amberText,
+                        lineHeight = 18.sp,
+                    )
+                }
                 if (ready.isEmpty()) {
                     Text(
                         text = "没有可用的快照。",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = c.textTertiary,
                     )
                 }
                 ready.forEach { snapshot ->
-                    TextButton(
-                        onClick = { onRestore(snapshot) },
-                        modifier = Modifier.fillMaxWidth(),
+                    val shape = RoundedCornerShape(16.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(shape)
+                            .background(c.surfaceMuted)
+                            .border(1.dp, c.border, shape)
+                            .clickable(role = Role.Button) { onRestore(snapshot) }
+                            .padding(horizontal = 12.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(snapshot.name)
+                        Column(Modifier.weight(1f)) {
                             Text(
-                                text = "${snapshot.sourceMachineId} · ${snapshot.createdAt.orEmpty()}",
+                                text = snapshot.name,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = c.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = "${snapshot.sourceMachineId} · ${snapshot.createdAt?.let(::appFormatTime).orEmpty()}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = c.textTertiary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
+                        Spacer(Modifier.width(8.dp))
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = null,
+                            tint = c.accent,
+                            modifier = Modifier.size(20.dp),
+                        )
                     }
-                    HorizontalDivider()
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("关闭")
+            TextButton(
+                onClick = onDismiss,
+                colors = ButtonDefaults.textButtonColors(contentColor = c.accentText),
+            ) {
+                Text("关闭", fontWeight = FontWeight.SemiBold)
             }
         },
     )
