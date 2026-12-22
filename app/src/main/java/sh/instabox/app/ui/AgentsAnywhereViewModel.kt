@@ -5,6 +5,8 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.agentsanywhere.v3.core.aap.AapContentPart
+import dev.agentsanywhere.v3.core.aap.AapSelection
+import dev.agentsanywhere.v3.core.aap.AapSelectionUpdate
 import dev.agentsanywhere.v3.core.aap.AapSession
 import dev.agentsanywhere.v3.core.aap.AapSessionsClient
 import dev.agentsanywhere.v3.core.lan.LanConstants
@@ -39,6 +41,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.OkHttpClient
 import sh.instabox.app.data.AgentsAnywhereSecureStore
 import java.io.IOException
@@ -400,6 +403,52 @@ class AgentsAnywhereViewModel(application: Application) : AndroidViewModel(appli
                 }
             }
         }
+    }
+
+    fun updateSelection(selectionId: String, update: AapSelectionUpdate) {
+        val deviceId = activeDeviceId ?: return
+        val sessionId = activeSessionId ?: return
+        val reducer = conversationReducer ?: return
+        val previous = _ui.value.conversation?.session?.selections
+        if (previous != null) {
+            val optimistic = previous.map { selection ->
+                if (selection.id != selectionId) selection else applySelectionUpdate(selection, update)
+            }
+            reducer.updateSelections(optimistic)
+            publishConversation(reducer, clearError = true)
+        }
+        viewModelScope.launch {
+            try {
+                val updated = withTunnel(deviceId) { rpc ->
+                    AapSessionsClient(rpc, deviceId).setSelections(
+                        sessionId = sessionId,
+                        values = mapOf(selectionId to update),
+                    )
+                }
+                if (activeSessionId == sessionId) {
+                    reducer.updateSelections(updated)
+                    publishConversation(reducer, clearError = true)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (activeSessionId == sessionId) {
+                    if (previous != null) {
+                        reducer.updateSelections(previous)
+                    }
+                    publishConversation(reducer, error = e.aaMessage())
+                }
+            }
+        }
+    }
+
+    private fun applySelectionUpdate(
+        selection: AapSelection,
+        update: AapSelectionUpdate,
+    ): AapSelection = when (update) {
+        is AapSelectionUpdate.Text -> selection.copy(value = JsonPrimitive(update.value))
+        is AapSelectionUpdate.Toggle -> selection.copy(value = JsonPrimitive(update.value))
+        is AapSelectionUpdate.Multi -> selection.copy(values = update.values)
     }
 
     fun respondInteraction(interactionId: String, actionId: String, input: JsonElement? = null) {

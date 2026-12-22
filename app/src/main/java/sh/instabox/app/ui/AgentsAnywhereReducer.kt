@@ -9,6 +9,7 @@ import dev.agentsanywhere.v3.core.aap.AapContentPart
 import dev.agentsanywhere.v3.core.aap.AapInteraction
 import dev.agentsanywhere.v3.core.aap.AapLoadState
 import dev.agentsanywhere.v3.core.aap.AapQueuedMessage
+import dev.agentsanywhere.v3.core.aap.AapSelection
 import dev.agentsanywhere.v3.core.aap.AapSession
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonArray
@@ -85,6 +86,10 @@ class AaConversationReducer(initialSession: AapSession? = null) {
             "item_upsert" -> applyItemUpsert(obj)
             else -> Unit
         }
+    }
+
+    fun updateSelections(selections: List<AapSelection>) {
+        session = session?.copy(selections = selections)
     }
 
     fun toUi(): AaConversationUi = AaConversationUi(

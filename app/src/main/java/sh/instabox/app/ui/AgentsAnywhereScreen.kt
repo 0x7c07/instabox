@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
@@ -90,6 +91,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -110,9 +114,14 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -125,7 +134,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.agentsanywhere.v3.core.aap.AapContentPart
 import dev.agentsanywhere.v3.core.aap.AapInteraction
 import dev.agentsanywhere.v3.core.aap.AapInteractionAction
+import dev.agentsanywhere.v3.core.aap.AapSelection
+import dev.agentsanywhere.v3.core.aap.AapSelectionUpdate
 import dev.agentsanywhere.v3.core.aap.AapSession
+import dev.agentsanywhere.v3.core.aap.AapUsageSummary
 import dev.agentsanywhere.v3.core.lan.LanPeerRecord
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonArray
@@ -805,6 +817,9 @@ private fun AaConversationScreen(
             sessionId = session?.id.orEmpty(),
             enabled = !conversation.sending,
             sending = conversation.sending,
+            selections = session?.selections.orEmpty(),
+            usage = session?.usage,
+            onUpdateSelection = viewModel::updateSelection,
             onSend = { text, onSent -> viewModel.sendMessage(text, onSent) },
         )
     }
@@ -868,15 +883,12 @@ private fun AaTimelineItemRow(item: AaTimelineItemUi) {
                     if (item.parts.isEmpty()) {
                         val text = item.text.orEmpty()
                         if (text.isNotBlank()) {
-                            SelectionContainer {
-                                Text(
-                                    text = text,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = c.textPrimary,
-                                    fontSize = 15.sp,
-                                    lineHeight = 22.sp,
-                                )
-                            }
+                            AaMarkdownText(
+                                text = text,
+                                color = c.textPrimary,
+                                fontSize = 15.sp,
+                                lineHeight = 22.sp,
+                            )
                         }
                     } else {
                         item.parts.forEach { part -> AaMessagePart(part) }
@@ -1189,15 +1201,12 @@ private fun AaMessagePart(part: AapContentPart) {
         else -> {
             val text = part.text.orEmpty()
             if (text.isNotBlank()) {
-                SelectionContainer {
-                    Text(
-                        text = text,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = c.textPrimary,
-                        fontSize = 15.sp,
-                        lineHeight = 22.sp,
-                    )
-                }
+                AaMarkdownText(
+                    text = text,
+                    color = c.textPrimary,
+                    fontSize = 15.sp,
+                    lineHeight = 22.sp,
+                )
             }
         }
     }
@@ -1567,10 +1576,14 @@ private fun AaComposer(
     sessionId: String,
     enabled: Boolean,
     sending: Boolean,
+    selections: List<AapSelection>,
+    usage: AapUsageSummary?,
+    onUpdateSelection: (String, AapSelectionUpdate) -> Unit,
     onSend: (String, () -> Unit) -> Unit,
 ) {
     val c = LocalAppColors.current
     var draft by rememberSaveable(sessionId) { mutableStateOf("") }
+    var optionsOpen by remember(sessionId) { mutableStateOf(false) }
     val canSend = enabled && draft.isNotBlank()
     val shape = CircleShape
     val sendShadow = if (canSend) {
@@ -1584,90 +1597,535 @@ private fun AaComposer(
         Modifier
     }
 
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)),
+    ) {
+        if (selections.isNotEmpty()) {
+            AaComposerSelectionBar(
+                selections = selections,
+                onClick = { optionsOpen = true },
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            val fieldShape = RoundedCornerShape(26.dp)
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(fieldShape)
+                    .background(c.surfaceElevated)
+                    .border(
+                        width = 1.dp,
+                        brush = Brush.verticalGradient(listOf(c.borderStrong, c.border)),
+                        shape = fieldShape,
+                    )
+                    .padding(horizontal = 16.dp, vertical = 13.dp),
+            ) {
+                BasicTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    enabled = enabled,
+                    maxLines = 5,
+                    textStyle = TextStyle(
+                        color = c.textPrimary,
+                        fontSize = 15.sp,
+                        lineHeight = 21.sp,
+                        fontWeight = FontWeight.Normal,
+                    ),
+                    cursorBrush = SolidColor(c.accent),
+                    decorationBox = { inner ->
+                        Box {
+                            if (draft.isEmpty()) {
+                                Text(
+                                    text = "发送消息给 Agent…",
+                                    color = c.textTertiary,
+                                    fontSize = 15.sp,
+                                    lineHeight = 21.sp,
+                                )
+                            }
+                            inner()
+                        }
+                    },
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .then(sendShadow)
+                    .clip(shape)
+                    .background(
+                        if (canSend) {
+                            Brush.linearGradient(listOf(c.gradStart, c.gradEnd))
+                        } else {
+                            SolidColor(c.surfaceMuted)
+                        },
+                    )
+                    .border(
+                        width = 1.dp,
+                        color = if (canSend) Color.White.copy(alpha = 0.18f) else c.border,
+                        shape = shape,
+                    )
+                    .clickable(enabled = canSend, role = Role.Button) {
+                        val text = draft
+                        onSend(text) { draft = "" }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (sending) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        strokeWidth = 2.dp,
+                        color = c.accent,
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.ArrowUpward,
+                        contentDescription = "发送",
+                        tint = if (canSend) c.onGradient else c.textTertiary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+        }
+    }
+
+    if (optionsOpen) {
+        AaComposerOptionsSheet(
+            selections = selections,
+            usage = usage,
+            onUpdateSelection = onUpdateSelection,
+            onDismiss = { optionsOpen = false },
+        )
+    }
+}
+
+@Composable
+private fun AaComposerSelectionBar(
+    selections: List<AapSelection>,
+    onClick: () -> Unit,
+) {
+    val c = LocalAppColors.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
-            .padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.Bottom,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 14.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        val fieldShape = RoundedCornerShape(26.dp)
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .clip(fieldShape)
-                .background(c.surfaceElevated)
-                .border(
-                    width = 1.dp,
-                    brush = Brush.verticalGradient(listOf(c.borderStrong, c.border)),
-                    shape = fieldShape,
+        selections.forEach { selection ->
+            val label = selection.label.ifBlank { selection.role }
+            val value = selection.currentValueLabel()
+            val chipShape = RoundedCornerShape(999.dp)
+            Row(
+                modifier = Modifier
+                    .clip(chipShape)
+                    .background(c.surfaceElevated)
+                    .border(
+                        width = 1.dp,
+                        color = if (selection.disabled == true) c.border else c.borderStrong,
+                        shape = chipShape,
+                    )
+                    .clickable(role = Role.Button, onClick = onClick)
+                    .padding(horizontal = 11.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.textTertiary,
+                    maxLines = 1,
                 )
-                .padding(horizontal = 16.dp, vertical = 13.dp),
-        ) {
-            BasicTextField(
-                value = draft,
-                onValueChange = { draft = it },
-                enabled = enabled,
-                maxLines = 5,
-                textStyle = TextStyle(
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
                     color = c.textPrimary,
-                    fontSize = 15.sp,
-                    lineHeight = 21.sp,
-                    fontWeight = FontWeight.Normal,
-                ),
-                cursorBrush = SolidColor(c.accent),
-                decorationBox = { inner ->
-                    Box {
-                        if (draft.isEmpty()) {
-                            Text(
-                                text = "发送消息给 Agent…",
-                                color = c.textTertiary,
-                                fontSize = 15.sp,
-                                lineHeight = 21.sp,
-                            )
-                        }
-                        inner()
-                    }
-                },
-            )
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Icon(
+                    imageVector = Icons.Rounded.ExpandMore,
+                    contentDescription = null,
+                    tint = c.textTertiary,
+                    modifier = Modifier.size(15.dp),
+                )
+            }
         }
-        Box(
+    }
+}
+
+@Composable
+private fun AaComposerOptionsSheet(
+    selections: List<AapSelection>,
+    usage: AapUsageSummary?,
+    onUpdateSelection: (String, AapSelectionUpdate) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val c = LocalAppColors.current
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = c.surfaceElevated,
+        contentColor = c.textPrimary,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+    ) {
+        Column(
             modifier = Modifier
-                .size(48.dp)
-                .then(sendShadow)
-                .clip(shape)
-                .background(
-                    if (canSend) {
-                        Brush.linearGradient(listOf(c.gradStart, c.gradEnd))
-                    } else {
-                        SolidColor(c.surfaceMuted)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 18.dp, end = 18.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Text(
+                text = "模型与设置",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = c.textPrimary,
+            )
+            usage?.let { summary ->
+                val used = summary.contextUsedTokens
+                val limit = summary.contextLimitTokens
+                if (used != null && limit != null && limit > 0L) {
+                    val pct = ((used.toDouble() / limit.toDouble()) * 100).toInt().coerceIn(0, 100)
+                    val shape = RoundedCornerShape(14.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(shape)
+                            .background(c.surfaceMuted)
+                            .border(1.dp, c.border, shape)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Memory,
+                            contentDescription = null,
+                            tint = c.accent,
+                            modifier = Modifier.size(17.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "上下文已用 $pct% · ${used / 1000}k / ${limit / 1000}k",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = c.textSecondary,
+                        )
+                    }
+                }
+            }
+            selections.forEach { selection ->
+                AaSelectionSection(
+                    selection = selection,
+                    onUpdate = { update ->
+                        onUpdateSelection(selection.id, update)
+                        if (selection.kind != "multi") onDismiss()
                     },
                 )
-                .border(
-                    width = 1.dp,
-                    color = if (canSend) Color.White.copy(alpha = 0.18f) else c.border,
-                    shape = shape,
+            }
+        }
+    }
+}
+
+@Composable
+private fun AaSelectionSection(
+    selection: AapSelection,
+    onUpdate: (AapSelectionUpdate) -> Unit,
+) {
+    val c = LocalAppColors.current
+    val disabled = selection.disabled == true
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        Text(
+            text = selection.label.ifBlank { selection.role },
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = if (disabled) c.textTertiary else c.textPrimary,
+        )
+        if (selection.disabledReason?.isNotBlank() == true) {
+            Text(
+                text = selection.disabledReason,
+                style = MaterialTheme.typography.labelSmall,
+                color = c.amberText,
+            )
+        }
+        if (selection.kind == "toggle") {
+            val shape = RoundedCornerShape(14.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(shape)
+                    .background(c.surfaceMuted)
+                    .border(1.dp, c.border, shape)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = selection.currentValueLabel(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = c.textPrimary,
+                    modifier = Modifier.weight(1f),
                 )
-                .clickable(enabled = canSend, role = Role.Button) {
-                    val text = draft
-                    onSend(text) { draft = "" }
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            if (sending) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(20.dp),
-                    strokeWidth = 2.dp,
-                    color = c.accent,
+                Switch(
+                    checked = selection.boolValue == true,
+                    onCheckedChange = { checked ->
+                        if (!disabled) onUpdate(AapSelectionUpdate.Toggle(checked))
+                    },
+                    enabled = !disabled,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = c.onGradient,
+                        checkedTrackColor = c.accent,
+                    ),
+                )
+            }
+        } else {
+            val options = selection.options.orEmpty()
+            if (options.isEmpty()) {
+                Text(
+                    text = "暂无可选项",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.textTertiary,
                 )
             } else {
-                Icon(
-                    imageVector = Icons.Rounded.ArrowUpward,
-                    contentDescription = "发送",
-                    tint = if (canSend) c.onGradient else c.textTertiary,
-                    modifier = Modifier.size(22.dp),
-                )
+                val multi = selection.kind == "multi"
+                options.forEach { option ->
+                    val selected = if (multi) {
+                        selection.values?.contains(option.value) == true
+                    } else {
+                        selection.stringValue == option.value
+                    }
+                    AaOptionRow(
+                        text = option.label.ifBlank { option.value },
+                        selected = selected,
+                        multi = multi,
+                        onClick = {
+                            if (disabled) return@AaOptionRow
+                            if (multi) {
+                                val current = selection.values.orEmpty()
+                                val next = if (option.value in current) {
+                                    current - option.value
+                                } else {
+                                    current + option.value
+                                }
+                                onUpdate(AapSelectionUpdate.Multi(next))
+                            } else {
+                                onUpdate(AapSelectionUpdate.Text(option.value))
+                            }
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun AapSelection.currentValueLabel(): String = when (kind) {
+    "toggle" -> if (boolValue == true) "开" else "关"
+    "multi" -> values.orEmpty()
+        .map { value -> options?.firstOrNull { it.value == value }?.label ?: value }
+        .joinToString("、")
+        .ifBlank { "未选择" }
+    else -> stringValue
+        ?.let { value -> options?.firstOrNull { it.value == value }?.label ?: value }
+        ?.ifBlank { "未选择" }
+        ?: "未选择"
+}
+
+private sealed interface AaMarkdownBlock {
+    data class Paragraph(val text: String) : AaMarkdownBlock
+    data class Code(val code: String) : AaMarkdownBlock
+}
+
+private fun parseAaMarkdownBlocks(text: String): List<AaMarkdownBlock> {
+    val lines = text.replace("\r\n", "\n").split('\n')
+    val blocks = ArrayList<AaMarkdownBlock>()
+    val paragraph = StringBuilder()
+    fun flush() {
+        if (paragraph.isNotEmpty()) {
+            blocks.add(AaMarkdownBlock.Paragraph(paragraph.toString()))
+            paragraph.clear()
+        }
+    }
+    var i = 0
+    while (i < lines.size) {
+        val line = lines[i]
+        val trimmed = line.trimStart()
+        if (trimmed.startsWith("```")) {
+            flush()
+            val code = StringBuilder()
+            i += 1
+            while (i < lines.size && !lines[i].trimStart().startsWith("```")) {
+                if (code.isNotEmpty()) code.append('\n')
+                code.append(lines[i])
+                i += 1
+            }
+            if (i < lines.size) i += 1
+            blocks.add(AaMarkdownBlock.Code(code.toString()))
+            continue
+        }
+        if (trimmed.isBlank()) {
+            flush()
+            i += 1
+            continue
+        }
+        val heading = Regex("^#{1,6}\\s+").find(trimmed)
+        val cleaned = if (heading != null) trimmed.substring(heading.range.last + 1) else line
+        if (paragraph.isNotEmpty()) paragraph.append('\n')
+        paragraph.append(cleaned)
+        i += 1
+    }
+    flush()
+    return blocks
+}
+
+private fun buildAaMarkdownAnnotated(
+    text: String,
+    codeColor: Color,
+    codeBackground: Color,
+    linkColor: Color,
+): AnnotatedString = buildAnnotatedString {
+    var i = 0
+    var plainStart = 0
+    fun appendPlain(end: Int) {
+        if (end > plainStart) append(text.substring(plainStart, end))
+    }
+    while (i < text.length) {
+        when {
+            text[i] == '`' -> {
+                val end = text.indexOf('`', i + 1)
+                if (end > i) {
+                    appendPlain(i)
+                    pushStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = codeBackground, color = codeColor))
+                    append(text.substring(i + 1, end))
+                    pop()
+                    i = end + 1
+                    plainStart = i
+                } else {
+                    i += 1
+                }
+            }
+            text.startsWith("**", i) -> {
+                val end = text.indexOf("**", i + 2)
+                if (end > i + 2) {
+                    appendPlain(i)
+                    pushStyle(SpanStyle(fontWeight = FontWeight.Bold))
+                    append(text.substring(i + 2, end))
+                    pop()
+                    i = end + 2
+                    plainStart = i
+                } else {
+                    i += 2
+                }
+            }
+            text.startsWith("~~", i) -> {
+                val end = text.indexOf("~~", i + 2)
+                if (end > i + 2) {
+                    appendPlain(i)
+                    pushStyle(SpanStyle(textDecoration = TextDecoration.LineThrough))
+                    append(text.substring(i + 2, end))
+                    pop()
+                    i = end + 2
+                    plainStart = i
+                } else {
+                    i += 2
+                }
+            }
+            text[i] == '*' -> {
+                val end = text.indexOf('*', i + 1)
+                if (end > i + 1 && !text.startsWith("**", end)) {
+                    appendPlain(i)
+                    pushStyle(SpanStyle(fontStyle = FontStyle.Italic))
+                    append(text.substring(i + 1, end))
+                    pop()
+                    i = end + 1
+                    plainStart = i
+                } else {
+                    i += 1
+                }
+            }
+            text[i] == '[' -> {
+                val labelEnd = text.indexOf("](", i + 1)
+                val urlEnd = if (labelEnd > i) text.indexOf(')', labelEnd + 2) else -1
+                if (labelEnd > i && urlEnd > labelEnd) {
+                    appendPlain(i)
+                    append(text.substring(i + 1, labelEnd))
+                    append(" (")
+                    pushStyle(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline))
+                    append(text.substring(labelEnd + 2, urlEnd))
+                    pop()
+                    append(")")
+                    i = urlEnd + 1
+                    plainStart = i
+                } else {
+                    i += 1
+                }
+            }
+            else -> i += 1
+        }
+    }
+    appendPlain(text.length)
+}
+
+@Composable
+private fun AaMarkdownText(
+    text: String,
+    color: Color,
+    fontSize: androidx.compose.ui.unit.TextUnit,
+    lineHeight: androidx.compose.ui.unit.TextUnit,
+) {
+    val c = LocalAppColors.current
+    val blocks = remember(text) { parseAaMarkdownBlocks(text) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        blocks.forEach { block ->
+            when (block) {
+                is AaMarkdownBlock.Code -> {
+                    val shape = RoundedCornerShape(12.dp)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(shape)
+                            .background(c.surfaceMuted)
+                            .border(1.dp, c.border, shape)
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                    ) {
+                        SelectionContainer {
+                            Text(
+                                text = block.code,
+                                style = TextStyle(
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 12.sp,
+                                    lineHeight = 18.sp,
+                                    color = c.textSecondary,
+                                ),
+                            )
+                        }
+                    }
+                }
+                is AaMarkdownBlock.Paragraph -> {
+                    SelectionContainer {
+                        Text(
+                            text = buildAaMarkdownAnnotated(
+                                text = block.text,
+                                codeColor = c.accentText,
+                                codeBackground = c.surfaceMuted,
+                                linkColor = c.accentText,
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = color,
+                            fontSize = fontSize,
+                            lineHeight = lineHeight,
+                        )
+                    }
+                }
             }
         }
     }
