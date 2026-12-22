@@ -4,23 +4,25 @@ import android.app.Application
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import dev.agentsanywhere.v3.core.AppChannelConfig
 import dev.agentsanywhere.v3.core.aap.AapContentPart
 import dev.agentsanywhere.v3.core.aap.AapSession
 import dev.agentsanywhere.v3.core.aap.AapSessionsClient
-import dev.agentsanywhere.v3.core.auth.AuthSession
-import dev.agentsanywhere.v3.core.auth.AuthState
-import dev.agentsanywhere.v3.core.auth.ControlHttpClient
-import dev.agentsanywhere.v3.core.auth.ControlHttpException
-import dev.agentsanywhere.v3.core.auth.DeviceFlowPollOutcome
-import dev.agentsanywhere.v3.core.generated.ListDevicesResponseDeviceRecord
-import dev.agentsanywhere.v3.core.mesh.ControlPlaneClient
+import dev.agentsanywhere.v3.core.lan.LanConstants
+import dev.agentsanywhere.v3.core.lan.LanCrypto
+import dev.agentsanywhere.v3.core.lan.LanEndpoint
+import dev.agentsanywhere.v3.core.lan.LanEndpointKind
+import dev.agentsanywhere.v3.core.lan.LanEndpointProber
+import dev.agentsanywhere.v3.core.lan.LanHelloPayload
+import dev.agentsanywhere.v3.core.lan.LanHttpClient
+import dev.agentsanywhere.v3.core.lan.LanPairingCoordinator
+import dev.agentsanywhere.v3.core.lan.LanPairingPollOutcome
+import dev.agentsanywhere.v3.core.lan.LanPairingStartOutcome
+import dev.agentsanywhere.v3.core.lan.LanPeerRecord
+import dev.agentsanywhere.v3.core.lan.LanPeerStore
+import dev.agentsanywhere.v3.core.security.Base64Url
 import dev.agentsanywhere.v3.core.security.ClientIdentityStore
 import dev.agentsanywhere.v3.core.security.PairingErrorCode
 import dev.agentsanywhere.v3.core.security.PairingException
-import dev.agentsanywhere.v3.core.security.SasPairingChallenge
-import dev.agentsanywhere.v3.core.security.SasPairingCoordinator
-import dev.agentsanywhere.v3.core.security.TrustStore
 import io.github.t4wefan.meshcall.ErrorCode
 import io.github.t4wefan.meshcall.E2EIdentity
 import io.github.t4wefan.meshcall.Mesh
@@ -42,15 +44,6 @@ import sh.instabox.app.data.AgentsAnywhereSecureStore
 import java.io.IOException
 import java.time.Instant
 import java.util.UUID
-import java.util.concurrent.TimeUnit
-
-@Immutable
-data class AaDeviceFlowUi(
-    val userCode: String,
-    val verificationUri: String,
-    val verificationUriComplete: String,
-    val expiresInSeconds: Int,
-)
 
 @Immutable
 data class AaPairingUi(
@@ -64,14 +57,11 @@ data class AaPairingUi(
 
 @Immutable
 data class AgentsAnywhereUiState(
-    val auth: AuthState = AuthState.SignedOut,
-    val signingIn: Boolean = false,
-    val loginError: String? = null,
-    val deviceFlow: AaDeviceFlowUi? = null,
-    val devices: List<ListDevicesResponseDeviceRecord> = emptyList(),
-    val devicesLoading: Boolean = false,
-    val devicesError: String? = null,
-    val selectedDeviceId: String? = null,
+    val endpointUrl: String = "",
+    val connecting: Boolean = false,
+    val connectionError: String? = null,
+    val peer: LanPeerRecord? = null,
+    val hello: LanHelloPayload? = null,
     val sessions: List<AapSession> = emptyList(),
     val sessionsLoading: Boolean = false,
     val sessionsError: String? = null,
@@ -81,247 +71,241 @@ data class AgentsAnywhereUiState(
 )
 
 /**
- * Native Agents Anywhere client state, built on the official Android client's core SDK:
- * AuthSession (OIDC/device-flow/local login), ControlPlaneClient (MeshCall control plane),
- * AAP sessions over device tunnels (including SAS-paired E2EE).
+ * Direct Instabox -> Agents Anywhere Connector client.
+ *
+ * Reuses the AAP session protocol over a Noise_IK MeshCall tunnel opened directly against the
+ * Instabox published port (`LanGateway`): `/lan/hello`, `/lan/pair/…`, `/lan/tunnel/open`,
+ * `wss://<instabox-url>/mesh`. No Agents Anywhere account, control server, or cloud tunnel.
  */
 class AgentsAnywhereViewModel(application: Application) : AndroidViewModel(application) {
     private val secureStore = AgentsAnywhereSecureStore(application)
-    private val okHttp = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .writeTimeout(30, TimeUnit.SECONDS)
-        .build()
-    private val auth = AuthSession(
-        secureStore = secureStore,
-        httpClientFactory = { url -> ControlHttpClient(url, okHttp) },
-    )
-    private val identityStore = ClientIdentityStore(secureStore)
+    private val peerStore = LanPeerStore(secureStore)
+    private val identity = ClientIdentityStore(secureStore)
+    private val okHttp = LanHttpClient.defaultDirectOkHttpClient()
+    private val meshOkHttp = LanHttpClient.defaultDirectMeshOkHttpClient()
+    private val lanHttp = LanHttpClient(okHttp)
 
-    private val _ui = MutableStateFlow(AgentsAnywhereUiState(auth = auth.state.value))
+    private val _ui = MutableStateFlow(AgentsAnywhereUiState(endpointUrl = secureStore.get(KEY_ENDPOINT).orEmpty()))
     val ui: StateFlow<AgentsAnywhereUiState> = _ui.asStateFlow()
 
-    private var control: ControlPlaneClient? = null
-    private var coordinator: SasPairingCoordinator? = null
-    private var trustStore: TrustStore? = null
-    private var activeAccountKey: String? = null
-    private var tunnel: DeviceTunnel? = null
-
-    private var devicesJob: Job? = null
+    private var connectJob: Job? = null
     private var sessionsJob: Job? = null
     private var conversationJob: Job? = null
-    private var pairingJob: Job? = null
-    private var deviceFlowJob: Job? = null
-    private var loginJob: Job? = null
+    private var pairingCoordinator: LanPairingCoordinator? = null
 
     private var activeSessionId: String? = null
     private var activeDeviceId: String? = null
     private var conversationReducer: AaConversationReducer? = null
-    private var pendingPairingChallenge: SasPairingChallenge? = null
+    private var tunnel: DeviceTunnel? = null
+    private var lastEndpointUrl: String = ""
+    private var lastPairingUri: String? = null
 
     init {
-        viewModelScope.launch {
-            auth.state.collect { state ->
-                _ui.update { it.copy(auth = state) }
-                if (state is AuthState.SignedOut) {
-                    deviceFlowJob?.cancel()
-                    loginJob?.cancel()
-                    resetAccountState()
-                    _ui.update {
-                        it.copy(
-                            signingIn = false,
-                            loginError = null,
-                            deviceFlow = null,
-                        )
-                    }
-                } else {
-                    val key = auth.accountScopeKey()
-                    if (key != activeAccountKey) {
-                        resetAccountState()
-                        ensureAccount()
-                        _ui.update {
-                            it.copy(
-                                signingIn = false,
-                                loginError = null,
-                                deviceFlow = null,
-                            )
-                        }
-                        loadDevices()
-                    }
-                }
-            }
+        val savedUrl = secureStore.get(KEY_ENDPOINT)
+        val savedPeer = peerStore.all().firstOrNull()
+        if (!savedUrl.isNullOrBlank() && savedPeer != null) {
+            _ui.update { it.copy(endpointUrl = savedUrl, peer = savedPeer) }
+            refreshSessions()
         }
-    }
-
-    fun clearLoginError() {
-        _ui.update { it.copy(loginError = null) }
     }
 
     fun dismissNotice() {
         _ui.update { it.copy(notice = null) }
     }
 
-    fun startDeviceFlow(serverUrl: String = AppChannelConfig.current.defaultServerUrl) {
-        if (_ui.value.signingIn) return
-        val normalized = normalizeServerUrl(serverUrl) ?: return
-        deviceFlowJob?.cancel()
-        _ui.update { it.copy(signingIn = true, loginError = null, deviceFlow = null) }
-        deviceFlowJob = viewModelScope.launch {
-            try {
-                val started = auth.startDeviceFlow(normalized, clientName = "InstaBox Android")
-                _ui.update {
-                    it.copy(
-                        signingIn = false,
-                        deviceFlow = AaDeviceFlowUi(
-                            userCode = started.userCode,
-                            verificationUri = started.verificationUri,
-                            verificationUriComplete = started.verificationUriComplete
-                                .ifBlank { started.verificationUri },
-                            expiresInSeconds = started.expiresIn,
-                        ),
-                    )
-                }
-                var interval = started.interval.coerceAtLeast(1)
-                while (isActive) {
-                    delay(interval * 1_000L)
-                    when (val outcome = auth.pollDeviceFlow(normalized, started.deviceCode)) {
-                        is DeviceFlowPollOutcome.Pending -> {
-                            interval = outcome.intervalSeconds.coerceAtLeast(1)
-                        }
-                        is DeviceFlowPollOutcome.Approved -> {
-                            _ui.update { it.copy(deviceFlow = null, signingIn = false) }
-                            break
-                        }
-                        DeviceFlowPollOutcome.Denied -> {
-                            _ui.update {
-                                it.copy(
-                                    deviceFlow = null,
-                                    signingIn = false,
-                                    loginError = "登录请求已被拒绝",
-                                )
-                            }
-                            break
-                        }
-                        DeviceFlowPollOutcome.Expired -> {
-                            _ui.update {
-                                it.copy(
-                                    deviceFlow = null,
-                                    signingIn = false,
-                                    loginError = "设备码已过期，请重新获取",
-                                )
-                            }
-                            break
-                        }
-                    }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _ui.update {
-                    it.copy(
-                        signingIn = false,
-                        deviceFlow = null,
-                        loginError = e.aaMessage(),
-                    )
-                }
-            }
-        }
-    }
-
-    fun cancelDeviceFlow() {
-        deviceFlowJob?.cancel()
-        _ui.update { it.copy(deviceFlow = null, signingIn = false) }
-    }
-
-    fun signInWithPassword(serverUrl: String, email: String, password: String) {
-        if (_ui.value.signingIn) return
-        val normalized = normalizeServerUrl(serverUrl) ?: return
-        if (email.isBlank() || password.isEmpty()) {
-            _ui.update { it.copy(loginError = "请输入邮箱和密码") }
-            return
-        }
-        _ui.update { it.copy(signingIn = true, loginError = null) }
-        loginJob = viewModelScope.launch {
-            try {
-                auth.signInLocal(normalized, email.trim(), password)
-                _ui.update { it.copy(signingIn = false) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _ui.update { it.copy(signingIn = false, loginError = e.aaMessage()) }
-            }
-        }
-    }
-
-    fun signOut() {
-        viewModelScope.launch {
-            runCatching { auth.signOut() }
-        }
-    }
-
-    fun loadDevices() {
-        val c = ensureAccountOrNull() ?: return
-        if (_ui.value.devicesLoading) return
-        _ui.update { it.copy(devicesLoading = true, devicesError = null) }
-        devicesJob = viewModelScope.launch {
-            try {
-                val devices = c.listDevices()
-                _ui.update { it.copy(devices = devices, devicesLoading = false) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _ui.update { it.copy(devicesLoading = false, devicesError = e.aaMessage()) }
-            }
-        }
-    }
-
-    fun openDevice(deviceId: String) {
-        val device = _ui.value.devices.firstOrNull { it.id == deviceId } ?: return
-        sessionsJob?.cancel()
-        conversationJob?.cancel()
-        activeSessionId = null
-        activeDeviceId = null
-        conversationReducer = null
-        _ui.update {
-            it.copy(
-                selectedDeviceId = deviceId,
-                sessions = emptyList(),
-                sessionsLoading = false,
-                sessionsError = null,
-                conversation = null,
-                pairing = null,
-            )
-        }
-        val trust = trustStore?.record(deviceId)
-        if ((device.modeHint == "encrypted" || trust?.requireE2ee == true) && trust == null) {
+    fun connect(endpointUrl: String, pairingUri: String? = null) {
+        val raw = endpointUrl.trim()
+        val endpoint = LanCrypto.parseEndpointString(
+            raw = raw,
+            defaultPort = LanConstants.DEFAULT_PORT,
+            kind = LanEndpointKind.CUSTOM,
+        )
+        if (raw.isEmpty() || endpoint == null) {
             _ui.update {
                 it.copy(
-                    sessionsLoading = false,
-                    sessionsError = "此设备已启用端到端加密，请先完成端到端配对。",
+                    connecting = false,
+                    connectionError = if (raw.isEmpty()) {
+                        "请输入 Instabox 发布端口地址"
+                    } else {
+                        "服务地址无法识别，请输入类似 https://17420-xxx.instabox.tech 的地址"
+                    },
                 )
             }
             return
         }
-        refreshSessions()
+        lastEndpointUrl = raw
+        lastPairingUri = pairingUri?.trim()?.takeIf { it.isNotEmpty() }
+        connectJob?.cancel()
+        sessionsJob?.cancel()
+        conversationJob?.cancel()
+        closeTunnel()
+        _ui.update {
+            it.copy(
+                connecting = true,
+                connectionError = null,
+                pairing = null,
+                sessionsError = null,
+            )
+        }
+        connectJob = viewModelScope.launch {
+            try {
+                val helloResult = lanHttp.hello(endpoint, timeoutMs = CONNECT_TIMEOUT_MS)
+                val hello = helloResult.hello
+                if (hello.protocolVersion != LanConstants.PROTOCOL_VERSION) {
+                    throw IllegalStateException("不支持的直连协议版本：${hello.protocolVersion}")
+                }
+                if (!Base64Url.isValidKey32(hello.e2ePublicKey)) {
+                    throw IllegalStateException("设备返回的端到端公钥无效")
+                }
+
+                val existing = peerStore.get(hello.deviceId)
+                    ?.takeIf { it.e2ePublicKey == hello.e2ePublicKey }
+                val record = if (existing != null) {
+                    pinPeerRecord(existing, endpoint, hello)
+                } else {
+                    val uri = lastPairingUri
+                        ?: throw IllegalStateException(
+                            "首次连接需要粘贴配对链接。请在机器内运行 `anywhere-cli lan qr` 获取 aa-lan://v1?... 链接。",
+                        )
+                    val coordinator = LanPairingCoordinator(
+                        httpClient = lanHttp,
+                        prober = LanEndpointProber { ep, timeoutMs -> lanHttp.hello(ep, timeoutMs) },
+                        identity = identity,
+                        platform = "android",
+                    )
+                    pairingCoordinator = coordinator
+                    when (
+                        val outcome = coordinator.startPairing(
+                            uri = uri,
+                            endpoints = listOf(endpoint),
+                            clientLabel = "InstaBox Android",
+                            probeTimeoutMs = CONNECT_TIMEOUT_MS,
+                        )
+                    ) {
+                        is LanPairingStartOutcome.ApprovedImmediately -> outcome.record
+                        is LanPairingStartOutcome.AwaitingAllow -> pollLanPairing(
+                            coordinator = coordinator,
+                            outcome = outcome,
+                            hello = hello,
+                        )
+                    }
+                }
+
+                peerStore.upsert(record)
+                val origin = LanCrypto.formatHttpOrigin(endpoint)
+                secureStore.put(KEY_ENDPOINT, origin)
+                _ui.update {
+                    it.copy(
+                        endpointUrl = origin,
+                        connecting = false,
+                        connectionError = null,
+                        peer = record,
+                        hello = hello,
+                        pairing = null,
+                        sessionsError = null,
+                    )
+                }
+                refreshSessions()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val activePairing = _ui.value.pairing
+                _ui.update {
+                    it.copy(
+                        connecting = false,
+                        pairing = activePairing?.copy(phase = "failed", error = e.aaMessage()),
+                        connectionError = if (activePairing == null) e.aaMessage() else null,
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun pollLanPairing(
+        coordinator: LanPairingCoordinator,
+        outcome: LanPairingStartOutcome.AwaitingAllow,
+        hello: LanHelloPayload,
+    ): LanPeerRecord {
+        val pairingId = outcome.pairingId
+        val deviceName = hello.deviceName.trim().ifEmpty { hello.deviceId }
+        _ui.update {
+            it.copy(
+                pairing = AaPairingUi(
+                    deviceId = hello.deviceId,
+                    deviceName = deviceName,
+                    phase = "waiting_host",
+                ),
+            )
+        }
+        var attempts = 0
+        while (viewModelScope.isActive && attempts < MAX_PAIRING_POLLS) {
+            when (val poll = coordinator.poll(pairingId)) {
+                is LanPairingPollOutcome.StillWaiting -> Unit
+                is LanPairingPollOutcome.ChallengeReady -> {
+                    _ui.update {
+                        it.copy(
+                            pairing = it.pairing?.copy(
+                                phase = "confirm_code",
+                                sasCode = poll.challenge.sasCode,
+                                fingerprint = poll.challenge.fingerprint,
+                                error = null,
+                            ),
+                        )
+                    }
+                }
+                is LanPairingPollOutcome.Approved -> return poll.record
+                is LanPairingPollOutcome.TerminalError -> {
+                    coordinator.cancel(pairingId)
+                    throw PairingException(poll.code, poll.message)
+                }
+            }
+            delay(1_000)
+            attempts += 1
+        }
+        coordinator.cancel(pairingId)
+        throw PairingException(PairingErrorCode.PAIRING_EXPIRED, "等待设备授权超时，请重新生成配对链接。")
+    }
+
+    private fun pinPeerRecord(
+        record: LanPeerRecord,
+        endpoint: LanEndpoint,
+        hello: LanHelloPayload? = null,
+    ): LanPeerRecord {
+        val pinned = endpoint.copy(kind = LanEndpointKind.CUSTOM.wire)
+        return record.copy(
+            name = hello?.deviceName?.trim()?.ifEmpty { record.name } ?: record.name,
+            platform = hello?.platform?.trim()?.takeIf { it.isNotEmpty() } ?: record.platform,
+            endpoints = listOf(pinned),
+            lastGoodEndpoint = pinned.key,
+            pinnedEndpoint = pinned.key,
+            lastConnectedAt = Instant.now().toString(),
+        )
+    }
+
+    fun startPairing() {
+        val endpoint = lastEndpointUrl.ifBlank { _ui.value.endpointUrl }
+        connect(endpoint, lastPairingUri)
+    }
+
+    fun confirmPairing() {
+        _ui.update { it.copy(pairing = it.pairing?.copy(phase = "confirming")) }
+    }
+
+    fun cancelPairing() {
+        connectJob?.cancel()
+        pairingCoordinator = null
+        _ui.update { it.copy(pairing = null, connecting = false) }
     }
 
     fun refreshSessions() {
-        val deviceId = _ui.value.selectedDeviceId ?: return
-        val device = _ui.value.devices.firstOrNull { it.id == deviceId } ?: return
+        val peer = _ui.value.peer ?: return
         if (_ui.value.sessionsLoading) return
-        val trust = trustStore?.record(deviceId)
-        if ((device.modeHint == "encrypted" || trust?.requireE2ee == true) && trust == null) {
-            _ui.update {
-                it.copy(sessionsError = "此设备已启用端到端加密，请先完成端到端配对。")
-            }
-            return
-        }
         sessionsJob?.cancel()
         _ui.update { it.copy(sessionsLoading = true, sessionsError = null) }
         sessionsJob = viewModelScope.launch {
             try {
-                val sessions = withTunnel(deviceId) { rpc ->
-                    AapSessionsClient(rpc, deviceId)
+                val sessions = withTunnel(peer.peerDeviceId) { rpc ->
+                    AapSessionsClient(rpc, peer.peerDeviceId)
                         .getSessions(limit = 50, summaryOnly = false)
                         .sessions
                         .filter { !it.isHidden }
@@ -330,45 +314,22 @@ class AgentsAnywhereViewModel(application: Application) : AndroidViewModel(appli
                                 .thenByDescending { it.updatedAt },
                         )
                 }
-                if (_ui.value.selectedDeviceId != deviceId) return@launch
                 _ui.update { it.copy(sessions = sessions, sessionsLoading = false) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (_ui.value.selectedDeviceId == deviceId) {
-                    _ui.update {
-                        it.copy(
-                            sessionsLoading = false,
-                            sessionsError = e.aaMessage(),
-                        )
-                    }
+                _ui.update {
+                    it.copy(
+                        sessionsLoading = false,
+                        sessionsError = e.aaMessage(),
+                    )
                 }
             }
         }
     }
 
-    fun closeDevice() {
-        if (_ui.value.conversation != null) {
-            closeSession()
-            return
-        }
-        sessionsJob?.cancel()
-        pairingJob?.cancel()
-        pendingPairingChallenge = null
-        closeTunnel()
-        _ui.update {
-            it.copy(
-                selectedDeviceId = null,
-                sessions = emptyList(),
-                sessionsLoading = false,
-                sessionsError = null,
-                pairing = null,
-            )
-        }
-    }
-
     fun openSession(session: AapSession) {
-        val deviceId = _ui.value.selectedDeviceId ?: return
+        val deviceId = _ui.value.peer?.peerDeviceId ?: return
         conversationJob?.cancel()
         activeSessionId = session.id
         activeDeviceId = deviceId
@@ -384,6 +345,19 @@ class AgentsAnywhereViewModel(application: Application) : AndroidViewModel(appli
         activeDeviceId = null
         conversationReducer = null
         _ui.update { it.copy(conversation = null) }
+    }
+
+    fun forgetConnection() {
+        connectJob?.cancel()
+        sessionsJob?.cancel()
+        conversationJob?.cancel()
+        closeTunnel()
+        _ui.value.peer?.let { peerStore.remove(it.peerDeviceId) }
+        secureStore.remove(KEY_ENDPOINT)
+        activeSessionId = null
+        activeDeviceId = null
+        conversationReducer = null
+        _ui.update { AgentsAnywhereUiState() }
     }
 
     fun sendMessage(text: String, onSuccess: () -> Unit = {}) {
@@ -481,122 +455,9 @@ class AgentsAnywhereViewModel(application: Application) : AndroidViewModel(appli
         startConversationWatch(deviceId, sessionId)
     }
 
-    fun startPairing() {
-        val deviceId = _ui.value.selectedDeviceId ?: return
-        val device = _ui.value.devices.firstOrNull { it.id == deviceId } ?: return
-        startPairingFor(device.id, device.name)
-    }
-
-    fun confirmPairing() {
-        val challenge = pendingPairingChallenge ?: return
-        val coord = coordinator ?: return
-        val pairing = _ui.value.pairing ?: return
-        pairingJob?.cancel()
-        _ui.update { it.copy(pairing = pairing.copy(phase = "confirming", error = null)) }
-        pairingJob = viewModelScope.launch {
-            try {
-                coord.awaitHostApproval(
-                    deviceId = challenge.deviceId,
-                    pairingId = challenge.pairingId,
-                    initialStatus = "pending_confirm",
-                )
-                coord.confirmAndVerify(
-                    deviceId = challenge.deviceId,
-                    devicePub = challenge.devicePub,
-                    deviceNameHint = pairing.deviceName,
-                ) {
-                    val verified = openE2eeTunnelDirect(challenge.deviceId, challenge.devicePub)
-                    verified.mesh.close()
-                }
-                pendingPairingChallenge = null
-                _ui.update { it.copy(pairing = null, notice = "端到端加密配对成功。") }
-                if (_ui.value.selectedDeviceId == challenge.deviceId) {
-                    refreshSessions()
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _ui.update {
-                    it.copy(pairing = it.pairing?.copy(phase = "failed", error = e.aaMessage()))
-                }
-            }
-        }
-    }
-
-    fun cancelPairing() {
-        pairingJob?.cancel()
-        coordinator?.clearPending()
-        pendingPairingChallenge = null
-        _ui.update { it.copy(pairing = null) }
-    }
-
     override fun onCleared() {
-        runCatching { tunnel?.mesh?.close() }
-        tunnel = null
+        closeTunnel()
         super.onCleared()
-    }
-
-    private fun startPairingFor(deviceId: String, deviceName: String) {
-        val coord = coordinator ?: run {
-            ensureAccountOrNull()
-            coordinator
-        } ?: return
-        pairingJob?.cancel()
-        coord.clearPending()
-        pendingPairingChallenge = null
-        _ui.update {
-            it.copy(pairing = AaPairingUi(deviceId = deviceId, deviceName = deviceName, phase = "starting"))
-        }
-        pairingJob = viewModelScope.launch {
-            try {
-                val session = coord.start(deviceId, clientLabel = "InstaBox Android")
-                _ui.update { it.copy(pairing = it.pairing?.copy(phase = "waiting_host")) }
-                var challenge: SasPairingChallenge? = null
-                var attempts = 0
-                while (isActive && challenge == null && attempts < MAX_PAIRING_POLLS) {
-                    val result = coord.poll(deviceId, session.pairingId)
-                    if (result.challenge != null) {
-                        challenge = result.challenge
-                        break
-                    }
-                    when (result.status) {
-                        "rejected" -> throw PairingException(
-                            PairingErrorCode.PAIRING_REJECTED,
-                            "设备拒绝了配对请求",
-                        )
-                        "expired" -> throw PairingException(
-                            PairingErrorCode.PAIRING_EXPIRED,
-                            "配对已超时，请重新发起",
-                        )
-                        "invalidated" -> throw PairingException(
-                            PairingErrorCode.PAIRING_INVALIDATED,
-                            "配对校验失败，请重新发起",
-                        )
-                    }
-                    delay(1_000)
-                    attempts += 1
-                }
-                val resolved = challenge
-                    ?: throw PairingException(PairingErrorCode.PAIRING_EXPIRED, "等待设备响应超时，请重新发起")
-                pendingPairingChallenge = resolved
-                _ui.update {
-                    it.copy(
-                        pairing = it.pairing?.copy(
-                            phase = "confirm_code",
-                            sasCode = resolved.sasCode,
-                            fingerprint = resolved.fingerprint,
-                            error = null,
-                        ),
-                    )
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _ui.update {
-                    it.copy(pairing = it.pairing?.copy(phase = "failed", error = e.aaMessage()))
-                }
-            }
-        }
     }
 
     private fun startConversationWatch(deviceId: String, sessionId: String) {
@@ -664,72 +525,6 @@ class AgentsAnywhereViewModel(application: Application) : AndroidViewModel(appli
         }
     }
 
-    private fun ensureAccountOrNull(): ControlPlaneClient? {
-        if (_ui.value.auth !is AuthState.SignedIn) return null
-        return ensureAccount()
-    }
-
-    private fun ensureAccount(): ControlPlaneClient {
-        val key = auth.accountScopeKey()
-        control?.let { existing ->
-            if (activeAccountKey == key) return existing
-            viewModelScope.launch { runCatching { existing.close() } }
-        }
-        closeTunnel()
-        val created = ControlPlaneClient(auth = auth, okHttpClient = okHttp)
-        val store = TrustStore(secureStore = secureStore, accountScope = key)
-        control = created
-        trustStore = store
-        coordinator = SasPairingCoordinator(
-            relay = created,
-            identity = identityStore,
-            trustStore = store,
-            platform = "android",
-        )
-        activeAccountKey = key
-        return created
-    }
-
-    private fun resetAccountState() {
-        devicesJob?.cancel()
-        sessionsJob?.cancel()
-        conversationJob?.cancel()
-        pairingJob?.cancel()
-        closeTunnel()
-        control?.let { existing ->
-            viewModelScope.launch { runCatching { existing.close() } }
-        }
-        control = null
-        coordinator = null
-        trustStore = null
-        activeAccountKey = null
-        activeSessionId = null
-        activeDeviceId = null
-        conversationReducer = null
-        pendingPairingChallenge = null
-        _ui.update {
-            it.copy(
-                devices = emptyList(),
-                devicesLoading = false,
-                devicesError = null,
-                selectedDeviceId = null,
-                sessions = emptyList(),
-                sessionsLoading = false,
-                sessionsError = null,
-                conversation = null,
-                pairing = null,
-                notice = null,
-            )
-        }
-    }
-
-    private fun normalizeServerUrl(raw: String): String? = try {
-        ControlHttpClient.normalizeServerUrl(raw)
-    } catch (e: Exception) {
-        _ui.update { it.copy(loginError = e.message ?: "服务器地址无效") }
-        null
-    }
-
     private suspend fun <T> withTunnel(
         deviceId: String,
         retry: Boolean = true,
@@ -758,6 +553,12 @@ class AgentsAnywhereViewModel(application: Application) : AndroidViewModel(appli
         else -> false
     }
 
+    private fun currentEndpoint(): LanEndpoint? = LanCrypto.parseEndpointString(
+        raw = _ui.value.endpointUrl,
+        defaultPort = LanConstants.DEFAULT_PORT,
+        kind = LanEndpointKind.CUSTOM,
+    )
+
     private suspend fun ensureTunnel(deviceId: String): DeviceTunnel {
         val existing = tunnel
         if (
@@ -768,64 +569,28 @@ class AgentsAnywhereViewModel(application: Application) : AndroidViewModel(appli
             return existing
         }
         closeTunnel()
-        val c = ensureAccount()
-        val trust = trustStore?.record(deviceId)
-        val device = _ui.value.devices.firstOrNull { it.id == deviceId }
-        if ((device?.modeHint == "encrypted" || trust?.requireE2ee == true) && trust == null) {
-            throw IllegalStateException("此设备已启用端到端加密，请先完成端到端配对。")
-        }
-        val grant = c.openTunnel(deviceId = deviceId, e2eKey = trust?.devicePub)
-        val isE2eCredential = grant.credential.startsWith("mtun_e2e.") ||
-            grant.credential.startsWith("mtun_e2e_")
-        val options = if (trust != null && (trust.requireE2ee || isE2eCredential)) {
-            if (!isE2eCredential) {
-                throw IllegalStateException("设备要求端到端加密，但服务端返回了明文隧道。")
-            }
-            MeshOptions(
-                tunnel = grant.credential,
-                e2eKey = trust.devicePub,
-                e2eIdentity = E2EIdentity(
-                    privateKey = identityStore.privateKey(),
-                    instanceId = deviceId,
-                ),
-                httpClient = okHttp,
-            )
-        } else {
-            if (isE2eCredential) {
-                throw IllegalStateException("该设备需要端到端加密配对后才能连接。")
-            }
-            MeshOptions(tunnel = grant.credential, httpClient = okHttp)
-        }
-        val mesh = Mesh(Router(ControlPlaneClient.toWebSocketUrl(grant.routerUrl)), options)
-        try {
-            mesh.connect()
-        } catch (e: Throwable) {
-            runCatching { mesh.close() }
-            throw e
-        }
-        val expiresAt = runCatching { Instant.parse(grant.expiresAt).toEpochMilli() }
-            .getOrDefault(System.currentTimeMillis() + 3_600_000L)
-        return DeviceTunnel(deviceId, mesh, expiresAt).also { tunnel = it }
-    }
-
-    private suspend fun openE2eeTunnelDirect(deviceId: String, devicePub: String): DeviceTunnel {
-        val c = ensureAccount()
-        val grant = c.openTunnel(deviceId = deviceId, e2eKey = devicePub)
-        val isE2eCredential = grant.credential.startsWith("mtun_e2e.") ||
-            grant.credential.startsWith("mtun_e2e_")
-        if (!isE2eCredential) {
-            throw IllegalStateException("服务端返回了明文隧道，已中止配对验证。")
-        }
+        val peer = _ui.value.peer ?: peerStore.get(deviceId)
+            ?: throw IllegalStateException("设备尚未配对")
+        val endpoint = currentEndpoint()
+            ?: throw IllegalStateException("服务地址无效")
+        val opened = lanHttp.openTunnel(
+            endpoint = endpoint,
+            deviceId = peer.peerDeviceId,
+            peerPublicKey = peer.e2ePublicKey,
+            clientPrivateKey = identity.privateKey(),
+            clientPublicKey = identity.publicKey(),
+            timeoutMs = 30_000L,
+        )
         val mesh = Mesh(
-            Router(ControlPlaneClient.toWebSocketUrl(grant.routerUrl)),
+            Router(opened.wsUrl),
             MeshOptions(
-                tunnel = grant.credential,
-                e2eKey = devicePub,
+                tunnel = opened.response.credential,
+                e2eKey = peer.e2ePublicKey,
                 e2eIdentity = E2EIdentity(
-                    privateKey = identityStore.privateKey(),
-                    instanceId = deviceId,
+                    privateKey = identity.privateKey(),
+                    instanceId = peer.peerDeviceId,
                 ),
-                httpClient = okHttp,
+                httpClient = meshOkHttp,
             ),
         )
         try {
@@ -834,9 +599,9 @@ class AgentsAnywhereViewModel(application: Application) : AndroidViewModel(appli
             runCatching { mesh.close() }
             throw e
         }
-        val expiresAt = runCatching { Instant.parse(grant.expiresAt).toEpochMilli() }
+        val expiresAt = runCatching { Instant.parse(opened.response.expiresAt).toEpochMilli() }
             .getOrDefault(System.currentTimeMillis() + 3_600_000L)
-        return DeviceTunnel(deviceId, mesh, expiresAt)
+        return DeviceTunnel(deviceId, mesh, expiresAt).also { tunnel = it }
     }
 
     private fun invalidateTunnel(deviceId: String) {
@@ -854,9 +619,8 @@ class AgentsAnywhereViewModel(application: Application) : AndroidViewModel(appli
     }
 
     private fun Throwable.aaMessage(): String = when (this) {
-        is ControlHttpException -> message
-        is MeshCallException -> message?.takeIf { it.isNotBlank() } ?: code
         is PairingException -> message
+        is MeshCallException -> message?.takeIf { it.isNotBlank() } ?: code
         else -> message?.takeIf { it.isNotBlank() } ?: javaClass.simpleName
     }
 
@@ -869,6 +633,8 @@ class AgentsAnywhereViewModel(application: Application) : AndroidViewModel(appli
     private class SessionGone : Exception()
 
     private companion object {
+        const val KEY_ENDPOINT = "instabox.aa.direct_endpoint"
+        const val CONNECT_TIMEOUT_MS = 60_000L
         const val MAX_PAIRING_POLLS = 300
         const val MAX_CONVERSATION_RETRIES = 3
         const val TUNNEL_FRESH_MARGIN_MS = 60_000L

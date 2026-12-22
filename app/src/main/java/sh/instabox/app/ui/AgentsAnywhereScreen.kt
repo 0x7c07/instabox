@@ -122,13 +122,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import dev.agentsanywhere.v3.core.AppChannelConfig
 import dev.agentsanywhere.v3.core.aap.AapContentPart
 import dev.agentsanywhere.v3.core.aap.AapInteraction
 import dev.agentsanywhere.v3.core.aap.AapInteractionAction
 import dev.agentsanywhere.v3.core.aap.AapSession
-import dev.agentsanywhere.v3.core.auth.AuthState
-import dev.agentsanywhere.v3.core.generated.ListDevicesResponseDeviceRecord
+import dev.agentsanywhere.v3.core.lan.LanPeerRecord
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -141,18 +139,12 @@ fun AgentsAnywhereScreen(
     viewModel: AgentsAnywhereViewModel = viewModel(),
 ) {
     val state by viewModel.ui.collectAsStateWithLifecycle()
-    val signedIn = state.auth is AuthState.SignedIn
     val conversation = state.conversation
 
     BackHandler {
         when {
             state.pairing != null -> viewModel.cancelPairing()
-            !signedIn -> {
-                viewModel.cancelDeviceFlow()
-                onBack()
-            }
             conversation != null -> viewModel.closeSession()
-            state.selectedDeviceId != null -> viewModel.closeDevice()
             else -> onBack()
         }
     }
@@ -161,12 +153,7 @@ fun AgentsAnywhereScreen(
         Box(modifier = Modifier.fillMaxSize()) {
             AppBackdrop()
             when {
-                state.auth !is AuthState.SignedIn -> AaSignInScreen(
-                    state = state,
-                    viewModel = viewModel,
-                    onBack = onBack,
-                )
-                state.selectedDeviceId == null -> AaDevicesScreen(
+                state.peer == null -> AaDirectConnectScreen(
                     state = state,
                     viewModel = viewModel,
                     onBack = onBack,
@@ -179,6 +166,7 @@ fun AgentsAnywhereScreen(
                 else -> AaSessionsScreen(
                     state = state,
                     viewModel = viewModel,
+                    onBack = onBack,
                 )
             }
 
@@ -195,27 +183,17 @@ fun AgentsAnywhereScreen(
 }
 
 @Composable
-private fun AaSignInScreen(
+private fun AaDirectConnectScreen(
     state: AgentsAnywhereUiState,
     viewModel: AgentsAnywhereViewModel,
     onBack: () -> Unit,
 ) {
     val c = LocalAppColors.current
-    val context = LocalContext.current
-    val uriHandler = LocalUriHandler.current
-    var serverUrl by rememberSaveable { mutableStateOf(AppChannelConfig.current.defaultServerUrl) }
-    var showLocalLogin by rememberSaveable { mutableStateOf(false) }
-    var showServer by rememberSaveable { mutableStateOf(false) }
-    var showPassword by rememberSaveable { mutableStateOf(false) }
-    var email by rememberSaveable { mutableStateOf("") }
-    var password by rememberSaveable { mutableStateOf("") }
-    var copied by remember { mutableStateOf(false) }
+    var endpointUrl by rememberSaveable { mutableStateOf(state.endpointUrl) }
+    var pairingUri by rememberSaveable { mutableStateOf("") }
 
-    LaunchedEffect(copied) {
-        if (copied) {
-            delay(1_600)
-            copied = false
-        }
+    LaunchedEffect(state.endpointUrl) {
+        if (state.endpointUrl.isNotBlank()) endpointUrl = state.endpointUrl
     }
 
     Column(
@@ -233,10 +211,7 @@ private fun AaSignInScreen(
             AppIconActionButton(
                 icon = Icons.Rounded.ArrowBack,
                 contentDescription = "返回",
-                onClick = {
-                    viewModel.cancelDeviceFlow()
-                    onBack()
-                },
+                onClick = onBack,
             )
         }
 
@@ -250,7 +225,7 @@ private fun AaSignInScreen(
             AppBrandMark(size = 78.dp)
             Spacer(Modifier.height(20.dp))
             Text(
-                text = "Agents Anywhere",
+                text = "直连 Instabox",
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
                 color = c.textPrimary,
@@ -258,9 +233,10 @@ private fun AaSignInScreen(
             )
             Spacer(Modifier.height(7.dp))
             Text(
-                text = "把你的工作区装进口袋",
+                text = "直接连接机器内的 Agents Anywhere Connector",
                 style = MaterialTheme.typography.bodyMedium,
                 color = c.textSecondary,
+                textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(28.dp))
 
@@ -269,309 +245,47 @@ private fun AaSignInScreen(
                 shape = RoundedCornerShape(28.dp),
                 padding = PaddingValues(20.dp),
             ) {
-                state.loginError?.let { error ->
+                state.connectionError?.let { error ->
                     AppErrorBanner(message = error, modifier = Modifier.fillMaxWidth())
                     Spacer(Modifier.height(14.dp))
                 }
 
-                val flow = state.deviceFlow
-                if (flow != null) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        AppIconTile(
-                            icon = Icons.Rounded.QrCode2,
-                            tint = c.accent,
-                            container = c.accentSoft,
-                            size = 42.dp,
-                            corner = 14.dp,
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                text = "浏览器授权登录",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = c.textPrimary,
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = "在手机或电脑浏览器中确认授权",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = c.textSecondary,
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(18.dp))
-
-                    val codeShape = RoundedCornerShape(20.dp)
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(codeShape)
-                            .background(c.surface)
-                            .border(1.dp, c.borderStrong, codeShape)
-                            .padding(horizontal = 12.dp, vertical = 18.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text(
-                            text = "设备码",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = c.textTertiary,
-                            letterSpacing = 1.4.sp,
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        SelectionContainer {
-                            Text(
-                                text = flow.userCode,
-                                style = TextStyle(
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 34.sp,
-                                    letterSpacing = 4.sp,
-                                    color = c.textPrimary,
-                                ),
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-                        Spacer(Modifier.height(14.dp))
-                        LinearProgressIndicator(
-                            modifier = Modifier
-                                .fillMaxWidth(0.72f)
-                                .height(4.dp)
-                                .clip(CircleShape),
-                            color = c.accent,
-                            trackColor = c.surfaceMuted,
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        Text(
-                            text = "等待授权 · 有效期约 ${(flow.expiresInSeconds / 60).coerceAtLeast(1)} 分钟",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = c.textSecondary,
-                        )
-                    }
-                    Spacer(Modifier.height(16.dp))
-                    AppGradientButton(
-                        text = "打开授权页面",
-                        icon = Icons.Rounded.OpenInNew,
-                        onClick = { runCatching { uriHandler.openUri(flow.verificationUriComplete) } },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        AppSoftButton(
-                            text = if (copied) "已复制" else "复制设备码",
-                            icon = if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
-                            onClick = {
-                                runCatching {
-                                    context.getSystemService(ClipboardManager::class.java)
-                                        ?.setPrimaryClip(ClipData.newPlainText("device code", flow.userCode))
-                                }
-                                copied = true
-                            },
-                            modifier = Modifier.weight(1f),
-                            containerColor = if (copied) c.greenSoft else null,
-                            contentColor = if (copied) c.greenText else null,
-                            borderColor = if (copied) c.green.copy(alpha = 0.26f) else null,
-                        )
-                        AppSoftButton(
-                            text = "取消",
-                            onClick = viewModel::cancelDeviceFlow,
-                            modifier = Modifier.weight(1f),
-                            containerColor = c.surfaceMuted,
-                            contentColor = c.textSecondary,
-                            borderColor = c.border,
-                        )
-                    }
-                } else {
-                    AppGradientButton(
-                        text = if (state.signingIn) "正在获取设备码…" else "使用设备码登录",
-                        icon = Icons.Rounded.QrCode2,
-                        loading = state.signingIn,
-                        enabled = !state.signingIn,
-                        onClick = { viewModel.startDeviceFlow(serverUrl) },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        text = "推荐 · 通过浏览器完成 OIDC 安全授权，支持 Anywhere Cloud 与自建服务器",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = c.textTertiary,
-                        textAlign = TextAlign.Center,
-                        lineHeight = 17.sp,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Spacer(Modifier.height(18.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        HorizontalDivider(Modifier.weight(1f), color = c.border)
-                        Text(
-                            text = "或",
-                            modifier = Modifier.padding(horizontal = 12.dp),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = c.textTertiary,
-                        )
-                        HorizontalDivider(Modifier.weight(1f), color = c.border)
-                    }
-                    Spacer(Modifier.height(16.dp))
-                    AppSoftButton(
-                        text = if (showLocalLogin) "收起邮箱密码登录" else "使用邮箱密码登录",
-                        icon = if (showLocalLogin) Icons.Rounded.ExpandLess else Icons.Rounded.AlternateEmail,
-                        onClick = { showLocalLogin = !showLocalLogin },
-                        enabled = !state.signingIn,
-                        modifier = Modifier.fillMaxWidth(),
-                        containerColor = c.surfaceMuted,
-                        contentColor = c.textSecondary,
-                        borderColor = c.border,
-                    )
-
-                    if (showLocalLogin) {
-                        Spacer(Modifier.height(14.dp))
-                        AppTextField(
-                            value = serverUrl,
-                            onValueChange = {
-                                serverUrl = it
-                                viewModel.clearLoginError()
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            label = "控制服务器",
-                            supportingText = "Anywhere Cloud 默认 https://v3.agents-anywhere.com/api/control",
-                            enabled = !state.signingIn,
-                            leadingIcon = Icons.Rounded.Dns,
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        AppTextField(
-                            value = email,
-                            onValueChange = {
-                                email = it
-                                viewModel.clearLoginError()
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            label = "邮箱",
-                            enabled = !state.signingIn,
-                            leadingIcon = Icons.Rounded.Email,
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Email,
-                                imeAction = ImeAction.Next,
-                            ),
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        AppTextField(
-                            value = password,
-                            onValueChange = {
-                                password = it
-                                viewModel.clearLoginError()
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            label = "密码",
-                            enabled = !state.signingIn,
-                            leadingIcon = Icons.Rounded.Lock,
-                            trailingIcon = {
-                                Box(
-                                    modifier = Modifier
-                                        .size(40.dp)
-                                        .clip(CircleShape)
-                                        .clickable(role = Role.Button) { showPassword = !showPassword },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = if (showPassword) {
-                                            Icons.Rounded.VisibilityOff
-                                        } else {
-                                            Icons.Rounded.Visibility
-                                        },
-                                        contentDescription = if (showPassword) "隐藏密码" else "显示密码",
-                                        tint = c.textTertiary,
-                                        modifier = Modifier.size(19.dp),
-                                    )
-                                }
-                            },
-                            visualTransformation = if (showPassword) {
-                                androidx.compose.ui.text.input.VisualTransformation.None
-                            } else {
-                                PasswordVisualTransformation()
-                            },
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Password,
-                                imeAction = ImeAction.Done,
-                            ),
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        AppGradientButton(
-                            text = if (state.signingIn) "登录中…" else "登录",
-                            loading = state.signingIn,
-                            enabled = !state.signingIn && email.isNotBlank() && password.isNotEmpty(),
-                            onClick = { viewModel.signInWithPassword(serverUrl, email, password) },
-                            modifier = Modifier.fillMaxWidth(),
-                            height = 48.dp,
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            text = "Anywhere Cloud 使用 OIDC 登录；邮箱密码适用于启用了本地认证的自建服务器。",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = c.textTertiary,
-                            lineHeight = 17.sp,
-                        )
-                    } else {
-                        Spacer(Modifier.height(14.dp))
-                        HorizontalDivider(color = c.border)
-                        Spacer(Modifier.height(4.dp))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable(role = Role.Button) { showServer = !showServer }
-                                .padding(horizontal = 4.dp, vertical = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Dns,
-                                contentDescription = null,
-                                tint = c.textTertiary,
-                                modifier = Modifier.size(17.dp),
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    text = "控制服务器",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = c.textSecondary,
-                                )
-                                Text(
-                                    text = appShortHost(serverUrl),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = c.textTertiary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            Icon(
-                                imageVector = if (showServer) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                contentDescription = if (showServer) "收起服务器设置" else "展开服务器设置",
-                                tint = c.textTertiary,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                        AnimatedVisibility(visible = showServer) {
-                            Column {
-                                Spacer(Modifier.height(6.dp))
-                                AppTextField(
-                                    value = serverUrl,
-                                    onValueChange = {
-                                        serverUrl = it
-                                        viewModel.clearLoginError()
-                                    },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    label = "服务器地址",
-                                    supportingText = "Anywhere Cloud 默认 https://v3.agents-anywhere.com/api/control",
-                                    enabled = !state.signingIn,
-                                    leadingIcon = Icons.Rounded.Dns,
-                                )
-                            }
-                        }
-                    }
-                }
+                AppTextField(
+                    value = endpointUrl,
+                    onValueChange = { endpointUrl = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = "Instabox 服务地址",
+                    supportingText = "发布 Connector 的 17420 端口后得到的 HTTPS 地址",
+                    enabled = !state.connecting,
+                    leadingIcon = Icons.Rounded.Dns,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Uri,
+                        imeAction = ImeAction.Next,
+                    ),
+                )
+                Spacer(Modifier.height(10.dp))
+                AppTextField(
+                    value = pairingUri,
+                    onValueChange = { pairingUri = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = "配对链接（首次配对）",
+                    supportingText = "在机器内运行 anywhere-cli lan qr 获取 aa-lan://v1?...",
+                    enabled = !state.connecting && state.peer == null,
+                    leadingIcon = Icons.Rounded.QrCode2,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Uri,
+                        imeAction = ImeAction.Done,
+                    ),
+                )
+                Spacer(Modifier.height(16.dp))
+                AppGradientButton(
+                    text = if (state.connecting) "正在连接…" else "配对并连接",
+                    icon = Icons.Rounded.LockOpen,
+                    loading = state.connecting,
+                    enabled = !state.connecting && endpointUrl.isNotBlank(),
+                    onClick = { viewModel.connect(endpointUrl, pairingUri) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
 
             Spacer(Modifier.height(20.dp))
@@ -587,7 +301,7 @@ private fun AaSignInScreen(
                     modifier = Modifier.size(14.dp),
                 )
                 Text(
-                    text = "登录令牌与端到端身份由 Android Keystore 加密保存在本机",
+                    text = "直连使用 Noise_IK 端到端加密，不经过 Agents Anywhere Cloud",
                     style = MaterialTheme.typography.labelSmall,
                     color = c.textTertiary,
                     textAlign = TextAlign.Center,
@@ -599,23 +313,13 @@ private fun AaSignInScreen(
 }
 
 @Composable
-private fun AaDevicesScreen(
+private fun AaSessionsScreen(
     state: AgentsAnywhereUiState,
     viewModel: AgentsAnywhereViewModel,
     onBack: () -> Unit,
 ) {
     val c = LocalAppColors.current
-    val auth = state.auth as? AuthState.SignedIn
-    val user = auth?.user
-    val onlineCount = state.devices.count { it.presence.equals("online", ignoreCase = true) }
-    val activeTotal = state.devices.sumOf { it.summary?.activeSessions ?: 0L }
-    val pendingTotal = state.devices.sumOf { it.summary?.pendingApprovals ?: 0L }
-
-    LaunchedEffect(Unit) {
-        if (state.devices.isEmpty() && !state.devicesLoading && state.devicesError == null) {
-            viewModel.loadDevices()
-        }
-    }
+    val peer = state.peer
 
     Column(
         modifier = Modifier
@@ -623,403 +327,22 @@ private fun AaDevicesScreen(
             .navigationBarsPadding(),
     ) {
         AppTopBar(
-            title = "Agents Anywhere",
-            subtitle = user?.label ?: "工作区",
-            subtitleDotColor = when {
-                onlineCount > 0 -> c.green
-                state.devices.isNotEmpty() -> c.textTertiary
-                else -> null
-            },
+            title = peer?.name ?: "会话",
+            subtitle = peer?.let { "${platformLabel(it.platform.orEmpty())} · 端到端直连" } ?: "直连",
+            subtitleDotColor = if (state.sessionsError == null) c.green else c.textTertiary,
             onBack = onBack,
             actions = {
                 AppIconActionButton(
-                    icon = Icons.Rounded.Refresh,
-                    contentDescription = "刷新设备",
-                    onClick = viewModel::loadDevices,
-                    enabled = !state.devicesLoading,
-                    loading = state.devicesLoading,
-                )
-                AppIconActionButton(
                     icon = Icons.Rounded.Logout,
-                    contentDescription = "退出登录",
-                    onClick = viewModel::signOut,
-                    tint = c.textSecondary,
+                    contentDescription = "断开并忘记配对",
+                    onClick = viewModel::forgetConnection,
+                    enabled = !state.sessionsLoading,
                 )
-            },
-        )
-        AppNoticeBanner(state.notice, viewModel::dismissNotice)
-
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-        ) {
-            when {
-                state.devicesLoading && state.devices.isEmpty() -> {
-                    AppLoadingState(
-                        text = "正在同步设备…",
-                        modifier = Modifier.align(Alignment.Center),
-                    )
-                }
-                state.devicesError != null && state.devices.isEmpty() -> {
-                    AppErrorState(
-                        message = state.devicesError,
-                        onRetry = viewModel::loadDevices,
-                        modifier = Modifier.align(Alignment.Center),
-                    )
-                }
-                state.devices.isEmpty() -> {
-                    AppEmptyState(
-                        icon = Icons.Rounded.Devices,
-                        title = "还没有已连接的设备",
-                        message = "在电脑上启动 Agents Anywhere Connector 并登录同一账号，然后刷新设备列表。",
-                        actionText = "刷新设备",
-                        onAction = viewModel::loadDevices,
-                        modifier = Modifier.align(Alignment.Center),
-                    )
-                }
-                else -> {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        item(key = "hero") {
-                            AaWorkspaceHero(
-                                userLabel = user?.label ?: "工作区",
-                                userEmail = user?.email,
-                                serverHost = appShortHost(auth?.serverUrl.orEmpty()),
-                                online = onlineCount,
-                                total = state.devices.size,
-                                activeSessions = activeTotal,
-                                pendingApprovals = pendingTotal,
-                            )
-                        }
-                        item(key = "section") {
-                            AppSectionHeader(
-                                title = "我的设备",
-                                trailing = "共 ${state.devices.size} 台",
-                                modifier = Modifier.padding(top = 4.dp),
-                            )
-                        }
-                        state.devicesError?.let { message ->
-                            item(key = "error") {
-                                AppErrorBanner(
-                                    message = message,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    onRetry = viewModel::loadDevices,
-                                )
-                            }
-                        }
-                        items(state.devices, key = { it.id }) { device ->
-                            AaDeviceCard(
-                                device = device,
-                                onClick = { viewModel.openDevice(device.id) },
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AaWorkspaceHero(
-    userLabel: String,
-    userEmail: String?,
-    serverHost: String,
-    online: Int,
-    total: Int,
-    activeSessions: Long,
-    pendingApprovals: Long,
-) {
-    val c = LocalAppColors.current
-    val shape = RoundedCornerShape(26.dp)
-    val initial = userLabel.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "A"
-    val subtitle = listOfNotNull(
-        userEmail?.takeIf { it.isNotBlank() },
-        serverHost.takeIf { it.isNotBlank() }?.let { "服务器 $it" },
-    ).joinToString(" · ")
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(
-                Brush.linearGradient(
-                    listOf(c.heroStart, c.heroEnd, c.accent.copy(alpha = if (c.dark) 0.16f else 0.10f)),
-                ),
-            )
-            .border(
-                width = 1.dp,
-                brush = Brush.verticalGradient(
-                    listOf(
-                        c.accent.copy(alpha = if (c.dark) 0.34f else 0.24f),
-                        c.border,
-                    ),
-                ),
-                shape = shape,
-            )
-            .padding(18.dp),
-    ) {
-        Column {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(52.dp)
-                        .clip(CircleShape)
-                        .background(Brush.linearGradient(listOf(c.gradStart, c.gradEnd)))
-                        .border(1.dp, Color.White.copy(alpha = 0.24f), CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = initial,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = c.onGradient,
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = "工作区概览",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = c.textPrimary,
-                    )
-                    if (subtitle.isNotBlank()) {
-                        Spacer(Modifier.height(3.dp))
-                        Text(
-                            text = subtitle,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = c.textSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(16.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                AaHeroStat("$online/$total", "在线设备", Modifier.weight(1f))
-                AaHeroStat("$activeSessions", "活跃会话", Modifier.weight(1f))
-                AaHeroStat(
-                    value = "$pendingApprovals",
-                    label = "待审批",
-                    modifier = Modifier.weight(1f),
-                    highlight = pendingApprovals > 0,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun AaHeroStat(
-    value: String,
-    label: String,
-    modifier: Modifier = Modifier,
-    highlight: Boolean = false,
-) {
-    val c = LocalAppColors.current
-    val shape = RoundedCornerShape(16.dp)
-    Column(
-        modifier = modifier
-            .clip(shape)
-            .background(c.surfaceElevated.copy(alpha = if (c.dark) 0.46f else 0.74f))
-            .border(1.dp, c.border, shape)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-    ) {
-        Text(
-            text = value,
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-            color = if (highlight) c.amberText else c.textPrimary,
-            maxLines = 1,
-        )
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = c.textSecondary,
-            maxLines = 1,
-        )
-    }
-}
-
-@Composable
-private fun AaDeviceCard(
-    device: ListDevicesResponseDeviceRecord,
-    onClick: () -> Unit,
-) {
-    val c = LocalAppColors.current
-    val online = device.presence.equals("online", ignoreCase = true)
-    val encrypted = device.modeHint == "encrypted"
-    val platform = device.platform.lowercase()
-    val icon = if (platform == "android" || platform == "ios") {
-        Icons.Rounded.Smartphone
-    } else {
-        Icons.Rounded.Computer
-    }
-    val runtimeText = device.summary?.runtimes.orEmpty().joinToString(" / ")
-    val active = device.summary?.activeSessions
-    val approvals = device.summary?.pendingApprovals
-
-    AppCard(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        padding = PaddingValues(16.dp),
-        onClick = onClick,
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            AppIconTile(
-                icon = icon,
-                tint = if (online) c.accent else c.textSecondary,
-                container = if (online) c.accentSoft else c.surfaceMuted,
-                size = 50.dp,
-                corner = 17.dp,
-            )
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = device.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = c.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    text = listOf(
-                        platformLabel(device.platform),
-                        "Connector v${device.connectorVersion}",
-                    ).joinToString(" · "),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = c.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Spacer(Modifier.width(8.dp))
-            AppPill(
-                text = if (online) "在线" else "离线",
-                container = if (online) c.greenSoft else c.surfaceMuted,
-                contentColor = if (online) c.greenText else c.textSecondary,
-                dotColor = if (online) c.green else c.textTertiary,
-            )
-        }
-        Spacer(Modifier.height(12.dp))
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            AppPill(
-                text = if (encrypted) "端到端加密" else "普通模式",
-                container = if (encrypted) c.accentSoft else c.surfaceMuted,
-                contentColor = if (encrypted) c.accentText else c.textSecondary,
-                icon = if (encrypted) Icons.Rounded.Lock else Icons.Rounded.Shield,
-            )
-            if (runtimeText.isNotBlank()) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Memory,
-                        contentDescription = null,
-                        tint = c.textTertiary,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Text(
-                        text = runtimeText,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = c.textSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
-        if (active != null || (approvals != null && approvals > 0)) {
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                active?.let {
-                    AppMetricChip(
-                        icon = Icons.Rounded.Chat,
-                        text = "$it 个活跃会话",
-                        contentColor = c.accentText,
-                        containerColor = c.accentSoft,
-                    )
-                }
-                approvals?.takeIf { it > 0 }?.let {
-                    AppMetricChip(
-                        icon = Icons.Rounded.HourglassEmpty,
-                        text = "$it 项待审批",
-                        contentColor = c.amberText,
-                        containerColor = c.amberSoft,
-                    )
-                }
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                imageVector = Icons.Rounded.Schedule,
-                contentDescription = null,
-                tint = c.textTertiary,
-                modifier = Modifier.size(14.dp),
-            )
-            Spacer(Modifier.width(5.dp))
-            Text(
-                text = "最近活跃 ${appFormatTime(device.lastSeenAt)}",
-                style = MaterialTheme.typography.labelSmall,
-                color = c.textTertiary,
-                modifier = Modifier.weight(1f),
-            )
-            Icon(
-                imageVector = Icons.Rounded.ChevronRight,
-                contentDescription = null,
-                tint = c.textTertiary,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun AaSessionsScreen(
-    state: AgentsAnywhereUiState,
-    viewModel: AgentsAnywhereViewModel,
-) {
-    val c = LocalAppColors.current
-    val device = state.devices.firstOrNull { it.id == state.selectedDeviceId }
-    val requiresPairing = state.sessionsError?.contains("端到端配对") == true
-    val deviceOnline = device?.presence.equals("online", ignoreCase = true)
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .navigationBarsPadding(),
-    ) {
-        AppTopBar(
-            title = device?.name ?: "会话",
-            subtitle = device?.let {
-                "${platformLabel(it.platform)} · ${modeLabel(it.modeHint)}"
-            } ?: "Agents Anywhere",
-            subtitleDotColor = device?.let { if (deviceOnline) c.green else c.textTertiary },
-            onBack = viewModel::closeDevice,
-            actions = {
                 AppIconActionButton(
                     icon = Icons.Rounded.Refresh,
                     contentDescription = "刷新会话",
                     onClick = viewModel::refreshSessions,
-                    enabled = !state.sessionsLoading && !requiresPairing,
+                    enabled = !state.sessionsLoading,
                     loading = state.sessionsLoading,
                 )
             },
@@ -1032,12 +355,6 @@ private fun AaSessionsScreen(
                 .fillMaxWidth(),
         ) {
             when {
-                requiresPairing -> {
-                    AaPairingRequiredCard(
-                        onStart = viewModel::startPairing,
-                        modifier = Modifier.align(Alignment.Center),
-                    )
-                }
                 state.sessionsLoading && state.sessions.isEmpty() -> {
                     AppLoadingState(
                         text = "正在同步会话…",
@@ -1055,7 +372,7 @@ private fun AaSessionsScreen(
                     AppEmptyState(
                         icon = Icons.Rounded.ChatBubbleOutline,
                         title = "暂无会话",
-                        message = "这台设备还没有 Agent 会话。",
+                        message = "这台机器还没有 Agent 会话。",
                         actionText = "刷新会话",
                         onAction = viewModel::refreshSessions,
                         modifier = Modifier.align(Alignment.Center),
@@ -1067,7 +384,7 @@ private fun AaSessionsScreen(
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        device?.let { item(key = "device") { AaDeviceSummaryStrip(device) } }
+                        peer?.let { item(key = "peer") { AaPeerSummaryStrip(it, state.endpointUrl, state.sessionsError) } }
                         item(key = "section") {
                             AppSectionHeader(
                                 title = "最近会话",
@@ -1098,71 +415,15 @@ private fun AaSessionsScreen(
 }
 
 @Composable
-private fun AaPairingRequiredCard(
-    onStart: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
+private fun AaPeerSummaryStrip(peer: LanPeerRecord, endpointUrl: String, error: String?) {
     val c = LocalAppColors.current
-    AppCard(
-        modifier = modifier
-            .padding(24.dp)
-            .widthIn(max = 380.dp),
-        shape = RoundedCornerShape(28.dp),
-        padding = PaddingValues(24.dp),
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            AppIconTile(
-                icon = Icons.Rounded.Lock,
-                tint = c.accent,
-                container = c.accentSoft,
-                size = 66.dp,
-                corner = 22.dp,
-            )
-            Spacer(Modifier.height(16.dp))
-            Text(
-                text = "端到端加密设备",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = c.textPrimary,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = "这台设备开启了端到端加密。首次连接前，需要在设备端确认 8 位配对码。",
-                style = MaterialTheme.typography.bodySmall,
-                color = c.textSecondary,
-                textAlign = TextAlign.Center,
-                lineHeight = 20.sp,
-            )
-            Spacer(Modifier.height(20.dp))
-            AppGradientButton(
-                text = "开始端到端配对",
-                icon = Icons.Rounded.LockOpen,
-                onClick = onStart,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-    }
-}
-
-@Composable
-private fun AaDeviceSummaryStrip(device: ListDevicesResponseDeviceRecord) {
-    val c = LocalAppColors.current
-    val online = device.presence.equals("online", ignoreCase = true)
-    val encrypted = device.modeHint == "encrypted"
-    val platform = device.platform.lowercase()
+    val online = error == null
+    val platform = (peer.platform ?: "").lowercase()
     val icon = if (platform == "android" || platform == "ios") {
         Icons.Rounded.Smartphone
     } else {
         Icons.Rounded.Computer
     }
-    val runtimeText = device.summary?.runtimes.orEmpty().joinToString(" / ")
-    val active = device.summary?.activeSessions
-    val approvals = device.summary?.pendingApprovals
-
     AppCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
@@ -1180,50 +441,26 @@ private fun AaDeviceSummaryStrip(device: ListDevicesResponseDeviceRecord) {
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     AppPill(
-                        text = if (online) "在线" else "离线",
-                        container = if (online) c.greenSoft else c.surfaceMuted,
-                        contentColor = if (online) c.greenText else c.textSecondary,
-                        dotColor = if (online) c.green else c.textTertiary,
+                        text = if (online) "已连接" else "连接异常",
+                        container = if (online) c.greenSoft else c.amberSoft,
+                        contentColor = if (online) c.greenText else c.amberText,
+                        dotColor = if (online) c.green else c.amber,
                     )
                     Spacer(Modifier.width(7.dp))
                     AppPill(
-                        text = if (encrypted) "端到端加密" else "普通模式",
-                        container = if (encrypted) c.accentSoft else c.surfaceMuted,
-                        contentColor = if (encrypted) c.accentText else c.textSecondary,
+                        text = "端到端加密",
+                        container = c.accentSoft,
+                        contentColor = c.accentText,
                     )
                 }
                 Spacer(Modifier.height(7.dp))
                 Text(
-                    text = buildString {
-                        append("Connector v${device.connectorVersion}")
-                        if (runtimeText.isNotBlank()) append(" · $runtimeText")
-                    },
+                    text = peer.pinnedEndpoint ?: peer.lastGoodEndpoint ?: endpointUrl,
                     style = MaterialTheme.typography.labelSmall,
                     color = c.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-            }
-        }
-        if (active != null || (approvals != null && approvals > 0)) {
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                active?.let {
-                    AppMetricChip(
-                        icon = Icons.Rounded.Chat,
-                        text = "$it 个活跃会话",
-                        contentColor = c.accentText,
-                        containerColor = c.accentSoft,
-                    )
-                }
-                approvals?.takeIf { it > 0 }?.let {
-                    AppMetricChip(
-                        icon = Icons.Rounded.HourglassEmpty,
-                        text = "$it 项待审批",
-                        contentColor = c.amberText,
-                        containerColor = c.amberSoft,
-                    )
-                }
             }
         }
     }

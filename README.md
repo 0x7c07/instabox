@@ -17,7 +17,7 @@
 - 自动轮询 operation，直到 `succeeded` 或 `failed`
 - 删除请求自动携带 `X-Confirm-Delete`
 - 需要幂等的写操作携带 `Idempotency-Key`
-- Agents Anywhere：原生 Jetpack Compose 客户端（基于官方 `android-v3` core SDK）。支持 Anywhere Cloud 设备码登录（OIDC）与自建服务器邮箱密码登录；设备列表、端到端配对（8 位 SAS 码）、会话列表、原生对话时间线、工具执行记录、审批/表单交互、打断与消息发送
+- Agents Anywhere 直连：原生 Jetpack Compose 客户端，复用 AAP 会话协议与 Noise_IK 端到端加密，直接连接 Instabox 机器内运行的 Agents Anywhere Connector 发布端口；不走 Agents Anywhere Cloud，一次性配对后支持会话列表、原生对话时间线、工具执行记录、审批/表单交互、打断与消息发送
 
 ## 构建（只在 GitHub Actions）
 
@@ -48,11 +48,25 @@ CI 会先跑模型解析、operation 状态、API 配置、重试状态码分类
 
 > 私密端口的 `tokenUrl` 和 SSH token 只在创建响应中返回一次，界面会提示立即复制。
 
+### 直连机器上的 Agents
+
+在 Instabox 机器内启动 Connector 并发布直连端口：
+
+```bash
+npm install -g anywhere-cli@beta
+anywhere-cli serve
+anywhere-cli lan enable --port 17420
+instabox-port publish 17420 --name 'Agents Anywhere'
+anywhere-cli lan qr --ttl 1800
+```
+
+在 App 的 Agents Anywhere 页面填入发布端口地址（`https://17420-…`）和 `lan qr` 输出的 `aa-lan://v1?...` 配对链接即可直连。配对链接一次性有效；已配对设备再次连接只需地址。
+
 ## 说明
 
 - API Base URL：`https://api.instabox.sh`，仅允许 HTTPS。
 - API Key 使用 Android Keystore 中的 AES-GCM 密钥加密后保存在应用私有的 `SharedPreferences` 中。
-- Agents Anywhere 使用官方 Android core SDK 的 `AuthSession`、`ControlPlaneClient` 与 AAP 会话协议，不加载远程网页；登录令牌、X25519 身份密钥和 E2EE 信任记录由 Android Keystore 加密保存，端到端加密设备需完成 8 位 SAS 码配对。
+- Agents Anywhere 直连实现基于官方 `android-v3` 的 LAN 协议（`/lan/hello`、`/lan/pair/*`、`/lan/tunnel/open`、`/mesh`）与 AAP 会话协议，不加载远程网页，也不连接 Agents Anywhere Cloud；配对记录与 X25519 身份密钥由 Android Keystore 加密保存，配对强制 Noise_IK 端到端加密。
 - 内置的 Agents Anywhere core 与 MeshCall JVM SDK 源码的许可证与声明见 `licenses/`（Apache-2.0 / MIT）。
 - 项目没有 Gradle Wrapper，CI 通过 `gradle/actions/setup-gradle` 安装指定版本；这样可以保持“本地不构建”的约束。
 - Gradle 启用并行构建、构建缓存与配置缓存（见 `gradle.properties`）。
