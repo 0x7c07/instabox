@@ -250,7 +250,88 @@ private fun AaDirectConnectScreen(
                 color = c.textSecondary,
                 textAlign = TextAlign.Center,
             )
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(24.dp))
+
+            AppCard(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(28.dp),
+                padding = PaddingValues(20.dp),
+            ) {
+                Text(
+                    text = "一键直连",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = c.textPrimary,
+                )
+                Spacer(Modifier.height(5.dp))
+                Text(
+                    text = "自动查找已登录账号的 Instabox 机器，发布 17420 端口并启动 Connector 完成配对",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.textSecondary,
+                    lineHeight = 19.sp,
+                )
+                state.quickError?.let { error ->
+                    Spacer(Modifier.height(12.dp))
+                    AppErrorBanner(message = error, modifier = Modifier.fillMaxWidth())
+                }
+                if (state.quickLoading && !state.quickStep.isNullOrBlank()) {
+                    Spacer(Modifier.height(12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(15.dp),
+                            strokeWidth = 2.dp,
+                            color = c.accent,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = state.quickStep.orEmpty(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = c.textSecondary,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                AppGradientButton(
+                    text = if (state.quickLoading) "正在一键直连…" else "一键直连 Instabox 机器",
+                    icon = Icons.Rounded.AutoAwesome,
+                    loading = state.quickLoading,
+                    enabled = !state.connecting && !state.quickLoading,
+                    onClick = viewModel::startQuickConnect,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (state.quickMachines.isNotEmpty()) {
+                    Spacer(Modifier.height(14.dp))
+                    Text(
+                        text = "选择要连接的机器",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = c.textSecondary,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        state.quickMachines.forEach { machine ->
+                            AppSoftButton(
+                                text = "${machine.name.ifBlank { machine.id }} · ${machine.state}",
+                                onClick = { viewModel.quickConnectMachine(machine) },
+                                modifier = Modifier.fillMaxWidth(),
+                                containerColor = c.surfaceMuted,
+                                contentColor = c.textPrimary,
+                                borderColor = c.border,
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(18.dp))
+            Text(
+                text = "手动连接",
+                style = MaterialTheme.typography.labelMedium,
+                color = c.textTertiary,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp),
+            )
+            Spacer(Modifier.height(8.dp))
 
             AppCard(
                 modifier = Modifier.fillMaxWidth(),

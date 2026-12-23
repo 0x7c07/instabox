@@ -60,7 +60,9 @@ instabox-port publish 17420 --name 'Agents Anywhere'
 anywhere-cli lan qr --ttl 1800
 ```
 
-在 App 的 Agents Anywhere 页面填入发布端口地址（`https://17420-…`）和 `lan qr` 输出的 `aa-lan://v1?...` 配对链接即可直连。配对链接一次性有效；已配对设备再次连接只需地址。
+在 App 的 Agents Anywhere 页面点击「一键直连 Instabox 机器」：App 使用已登录的 Instabox API Key 自动选择机器、启动机器（如已暂停/停止）、发布 `17420` 端口、在机器内启动 Connector 并生成一次性配对链接，随后自动完成配对和端到端连接。多台机器同时运行时会让用户选择一次。
+
+也可以手动填入发布端口地址（`https://17420-…`）和 `lan qr` 输出的 `aa-lan://v1?...` 配对链接。配对链接一次性有效；已配对设备再次连接只需地址。
 
 ## 说明
 

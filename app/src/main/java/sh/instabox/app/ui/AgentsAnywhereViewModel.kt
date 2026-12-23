@@ -44,6 +44,9 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.OkHttpClient
 import sh.instabox.app.data.AgentsAnywhereSecureStore
+import sh.instabox.app.data.InstaboxApi
+import sh.instabox.app.data.KeyStore
+import sh.instabox.app.data.Machine
 import java.io.IOException
 import java.time.Instant
 import java.util.UUID
@@ -63,6 +66,10 @@ data class AgentsAnywhereUiState(
     val endpointUrl: String = "",
     val connecting: Boolean = false,
     val connectionError: String? = null,
+    val quickLoading: Boolean = false,
+    val quickStep: String? = null,
+    val quickError: String? = null,
+    val quickMachines: List<Machine> = emptyList(),
     val peer: LanPeerRecord? = null,
     val hello: LanHelloPayload? = null,
     val sessions: List<AapSession> = emptyList(),
@@ -82,6 +89,8 @@ data class AgentsAnywhereUiState(
  */
 class AgentsAnywhereViewModel(application: Application) : AndroidViewModel(application) {
     private val secureStore = AgentsAnywhereSecureStore(application)
+    private val keyStore = KeyStore(application)
+    private val instaboxApi = InstaboxApi()
     private val peerStore = LanPeerStore(secureStore)
     private val identity = ClientIdentityStore(secureStore)
     private val okHttp = LanHttpClient.defaultDirectOkHttpClient()
@@ -92,6 +101,7 @@ class AgentsAnywhereViewModel(application: Application) : AndroidViewModel(appli
     val ui: StateFlow<AgentsAnywhereUiState> = _ui.asStateFlow()
 
     private var connectJob: Job? = null
+    private var quickJob: Job? = null
     private var sessionsJob: Job? = null
     private var conversationJob: Job? = null
     private var pairingCoordinator: LanPairingCoordinator? = null
@@ -114,6 +124,161 @@ class AgentsAnywhereViewModel(application: Application) : AndroidViewModel(appli
 
     fun dismissNotice() {
         _ui.update { it.copy(notice = null) }
+    }
+
+    fun startQuickConnect() {
+        quickJob?.cancel()
+        quickJob = viewModelScope.launch {
+            try {
+                val key = keyStore.apiKey
+                    ?: throw IllegalStateException("请先在 Instabox 首页登录 API Key")
+                _ui.update {
+                    it.copy(
+                        quickLoading = true,
+                        quickStep = "正在获取 Instabox 机器列表…",
+                        quickError = null,
+                        quickMachines = emptyList(),
+                        connectionError = null,
+                    )
+                }
+                val machines = instaboxApi.machines(key)
+                if (machines.isEmpty()) {
+                    throw IllegalStateException("当前账号下没有 Instabox 机器")
+                }
+                val running = machines.filter { it.state == "running" }
+                val target = when {
+                    machines.size == 1 -> machines.first()
+                    running.size == 1 -> running.first()
+                    else -> null
+                }
+                if (target != null) {
+                    runQuickConnect(key, target)
+                    return@launch
+                }
+                _ui.update {
+                    it.copy(
+                        quickLoading = false,
+                        quickStep = null,
+                        quickError = null,
+                        quickMachines = machines.sortedWith(
+                            compareByDescending<Machine> { it.state == "running" }.thenBy { it.name },
+                        ),
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _ui.update {
+                    it.copy(
+                        quickLoading = false,
+                        quickStep = null,
+                        quickError = e.aaMessage(),
+                    )
+                }
+            }
+        }
+    }
+
+    fun quickConnectMachine(machine: Machine) {
+        quickJob?.cancel()
+        quickJob = viewModelScope.launch {
+            try {
+                val key = keyStore.apiKey
+                    ?: throw IllegalStateException("请先在 Instabox 首页登录 API Key")
+                runQuickConnect(key, machine)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _ui.update {
+                    it.copy(
+                        quickLoading = false,
+                        quickStep = null,
+                        quickError = e.aaMessage(),
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun runQuickConnect(key: String, selected: Machine) {
+        _ui.update {
+            it.copy(
+                quickLoading = true,
+                quickStep = "正在准备机器 ${selected.name}…",
+                quickError = null,
+                quickMachines = emptyList(),
+                connectionError = null,
+            )
+        }
+        val machine = ensureMachineRunning(key, selected)
+        _ui.update { it.copy(quickStep = "正在发布 17420 直连端口…") }
+        val ports = instaboxApi.ports(key, machine.id)
+        val existing = ports.ports.firstOrNull { it.port == QUICK_CONNECTOR_PORT }
+        val url = when {
+            existing == null -> instaboxApi.publishPort(
+                key = key,
+                machineId = machine.id,
+                port = QUICK_CONNECTOR_PORT,
+                name = "Agents Anywhere",
+                access = "public",
+            ).url
+            existing.access == "public" -> existing.url
+            else -> throw IllegalStateException(
+                "17420 端口已作为私密端口发布，请先在机器详情页改为公开端口后再试",
+            )
+        }
+        if (url.isBlank()) {
+            throw IllegalStateException("Instabox 未返回 17420 端口的访问地址")
+        }
+        _ui.update { it.copy(quickStep = "正在启动 Agents Anywhere Connector…") }
+        val result = instaboxApi.exec(
+            key = key,
+            machineId = machine.id,
+            cmd = QUICK_CONNECT_SCRIPT,
+            timeoutSeconds = 150,
+        )
+        if (result.exitCode != 0 || result.timedOut) {
+            val detail = listOf(result.stderr, result.stdout)
+                .filter { it.isNotBlank() }
+                .joinToString("\n")
+                .trim()
+                .takeLast(400)
+            val reason = if (result.timedOut) "远程命令超时" else "远程配置失败（退出码 ${result.exitCode}）"
+            throw IllegalStateException(if (detail.isBlank()) reason else "$reason：$detail")
+        }
+        val pairingUri = result.stdout
+            .lineSequence()
+            .map { it.trim() }
+            .firstOrNull { it.startsWith("aa-lan://") }
+            ?: throw IllegalStateException(
+                "未获取到配对链接：${listOf(result.stdout, result.stderr).joinToString(" ").trim().takeLast(300)}",
+            )
+        _ui.update { it.copy(quickLoading = false, quickStep = null, quickError = null) }
+        connect(url, pairingUri)
+    }
+
+    private suspend fun ensureMachineRunning(key: String, selected: Machine): Machine {
+        var current = runCatching { instaboxApi.machine(key, selected.id) }.getOrDefault(selected)
+        if (current.state == "running") return current
+        val transitional = current.state in TRANSITIONAL_MACHINE_STATES
+        if (!transitional) {
+            val action = when (current.state) {
+                "suspended", "paused" -> "resume"
+                else -> "start"
+            }
+            _ui.update { it.copy(quickStep = "正在启动机器 ${current.name}…") }
+            instaboxApi.machineAction(key, current.id, action)
+        }
+        val deadline = System.currentTimeMillis() + 90_000L
+        while (System.currentTimeMillis() < deadline) {
+            delay(2_000L)
+            current = instaboxApi.machine(key, current.id)
+            if (current.state == "running") return current
+            if (current.state == "failed" || current.state == "error") {
+                throw IllegalStateException("机器启动失败：${current.lastError?.message ?: current.state}")
+            }
+        }
+        throw IllegalStateException("机器 ${current.name} 启动超时，请稍后重试")
     }
 
     fun connect(endpointUrl: String, pairingUri: String? = null) {
@@ -146,6 +311,7 @@ class AgentsAnywhereViewModel(application: Application) : AndroidViewModel(appli
             it.copy(
                 connecting = true,
                 connectionError = null,
+                quickError = null,
                 pairing = null,
                 sessionsError = null,
             )
@@ -505,6 +671,7 @@ class AgentsAnywhereViewModel(application: Application) : AndroidViewModel(appli
     }
 
     override fun onCleared() {
+        quickJob?.cancel()
         closeTunnel()
         super.onCleared()
     }
@@ -687,6 +854,38 @@ class AgentsAnywhereViewModel(application: Application) : AndroidViewModel(appli
         const val MAX_PAIRING_POLLS = 300
         const val MAX_CONVERSATION_RETRIES = 3
         const val TUNNEL_FRESH_MARGIN_MS = 60_000L
+        const val QUICK_CONNECTOR_PORT = 17420
+        val TRANSITIONAL_MACHINE_STATES = setOf(
+            "creating",
+            "starting",
+            "stopping",
+            "suspending",
+            "resuming",
+        )
+        const val QUICK_CONNECT_SCRIPT = """
+set -e
+export PATH="/opt/npm/bin:${'$'}HOME/.npm-global/bin:${'$'}HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:${'$'}PATH"
+if ! command -v anywhere-cli >/dev/null 2>&1; then
+  if command -v npm >/dev/null 2>&1; then
+    npm install -g anywhere-cli@beta >/tmp/aa-setup.log 2>&1 || true
+  fi
+fi
+if ! command -v anywhere-cli >/dev/null 2>&1; then
+  echo "anywhere-cli 未安装且 npm 安装失败" >&2
+  exit 127
+fi
+if ! anywhere-cli status >/dev/null 2>&1; then
+  nohup anywhere-cli serve >/tmp/aa-serve.log 2>&1 &
+  i=0
+  while [ ${'$'}i -lt 30 ]; do
+    anywhere-cli status >/dev/null 2>&1 && break
+    i=${'$'}((i+1))
+    sleep 1
+  done
+fi
+anywhere-cli lan enable --port 17420 >/dev/null 2>&1 || true
+anywhere-cli lan qr --ttl 600 2>/dev/null | grep -o 'aa-lan://[^ ]*' | head -n 1
+"""
 
         val RETRYABLE_TUNNEL_CODES = setOf(
             ErrorCode.UNAUTHENTICATED,
